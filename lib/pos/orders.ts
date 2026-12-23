@@ -910,85 +910,109 @@ export async function payOrder(
   actor: Actor,
 ): Promise<PosOrder> {
   const settings = await getPosSettings()
-  const orderResult = await posPool.query<OrderRow>('SELECT * FROM pos_orders WHERE id = $1 FOR UPDATE', [orderId])
-  const order = orderResult.rows[0]
-  if (!order) throw new BadRequestError('Order not found.')
-  if (order.status === 'cancelled') throw new BadRequestError('This order was cancelled.')
-  if (order.payment_status === 'paid') return (await getOrderById(orderId))!
+  const client = await posPool.connect()
+  let paid = false
+  try {
+    await client.query('BEGIN')
+    const orderResult = await client.query<OrderRow>(
+      'SELECT * FROM pos_orders WHERE id = $1 FOR UPDATE',
+      [orderId],
+    )
+    const order = orderResult.rows[0]
+    if (!order) throw new BadRequestError('Order not found.')
+    if (order.status === 'cancelled') throw new BadRequestError('This order was cancelled.')
+    if (order.payment_status === 'paid') {
+      await client.query('COMMIT')
+      paid = true
+    } else {
+      const method = payment.method
+      const enabled =
+        method === 'cash'
+          ? settings.payments.methods.cash
+          : method === 'transfer'
+            ? settings.payments.methods.transfer
+            : method === 'pos_card'
+              ? settings.payments.methods.posCard
+              : false
+      if (!enabled) throw new BadRequestError('That payment method is disabled.')
 
-  const method = payment.method
-  const enabled =
-    method === 'cash'
-      ? settings.payments.methods.cash
-      : method === 'transfer'
-        ? settings.payments.methods.transfer
-        : method === 'pos_card'
-          ? settings.payments.methods.posCard
-          : false
-  if (!enabled) throw new BadRequestError('That payment method is disabled.')
+      const isManagement = MANAGEMENT_ROLES.includes(actor.role)
+      if (!isManagement && settings.operation.paymentCollection === 'cashier' && actor.role !== 'cashier') {
+        throw new BadRequestError('This restaurant requires the cashier to collect customer payments.')
+      }
+      if (!isManagement && settings.operation.paymentCollection === 'waiter' && actor.role !== 'waiter') {
+        throw new BadRequestError('This restaurant assigns payment collection to waiters.')
+      }
+      if (!settings.operation.cashierEnabled && actor.role === 'cashier') {
+        throw new BadRequestError('The cashier role is disabled for this restaurant.')
+      }
 
-  if (settings.operation.paymentCollection === 'cashier' && actor.role === 'waiter') {
-    throw new BadRequestError('This restaurant requires the cashier to collect customer payments.')
-  }
-  if (settings.operation.paymentCollection === 'waiter' && actor.role === 'cashier') {
-    throw new BadRequestError('This restaurant allows waiters to collect customer payments.')
-  }
-  if (!settings.operation.cashierEnabled && actor.role === 'cashier') {
-    throw new BadRequestError('The cashier role is disabled for this restaurant.')
-  }
+      let amountPaid = order.total_naira
+      let change = 0
+      if (method === 'cash') {
+        const received = Math.floor(payment.amountPaidNaira)
+        if (!Number.isFinite(received) || received < order.total_naira) {
+          throw new BadRequestError('Cash received is less than the total.')
+        }
+        amountPaid = received
+        change = received - order.total_naira
+      }
 
-  let amountPaid = order.total_naira
-  let change = 0
-  if (method === 'cash') {
-    const received = Math.floor(payment.amountPaidNaira)
-    if (!Number.isFinite(received) || received < order.total_naira) {
-      throw new BadRequestError('Cash received is less than the total.')
+      const now = new Date()
+      const completedAt = order.served_at ? now : null
+      const nextStatus: OrderStatus = order.served_at ? 'completed' : order.status
+      await client.query(
+        `UPDATE pos_orders
+            SET payment_status = 'paid', payment_method = $1, amount_paid_naira = $2, change_naira = $3,
+                paid_at = $4, updated_at = $4, status = $5, completed_at = COALESCE(completed_at, $6)
+          WHERE id = $7`,
+        [method, amountPaid, change, now, nextStatus, completedAt, orderId],
+      )
+      await client.query(
+        `INSERT INTO pos_order_payments
+         (order_id, method, amount_naira, tendered_naira, change_given_naira, status,
+          idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
+         VALUES ($1,$2,$3,$4,$5,'captured',$6,$7,$8,'pos',$9,$10)
+         ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
+        [
+          orderId,
+          method,
+          order.total_naira,
+          amountPaid,
+          change,
+          `order-payment-${orderId}`,
+          actor.userId,
+          actor.name,
+          amountPaid > order.total_naira ? `Cash tendered: ${amountPaid}; change: ${change}` : '',
+          now,
+        ],
+      )
+      await client.query(
+        'INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)',
+        [
+          orderId,
+          'paid',
+          `Paid ${order.total_naira.toLocaleString('en-NG')} with ${PAYMENT_METHOD_LABELS[method]}`,
+          now,
+        ],
+      )
+      await client.query('COMMIT')
+      paid = true
     }
-    amountPaid = received
-    change = received - order.total_naira
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
   }
 
-  const now = new Date()
-  const completedAt = order.served_at ? now : null
-  const nextStatus: OrderStatus = order.served_at ? 'completed' : order.status
-  await posPool.query(
-    `UPDATE pos_orders
-        SET payment_status = 'paid', payment_method = $1, amount_paid_naira = $2, change_naira = $3,
-            paid_at = $4, updated_at = $4, status = $5, completed_at = COALESCE(completed_at, $6)
-      WHERE id = $7`,
-    [method, amountPaid, change, now, nextStatus, completedAt, orderId],
-  )
-  await posPool.query(
-    `INSERT INTO pos_order_payments
-     (order_id, method, amount_naira, tendered_naira, change_given_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
-     VALUES ($1,$2,$3,$4,$5,'captured',$6,$7,$8,'pos',$9,$10)
-     ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
-    [
-      orderId,
-      method,
-      order.total_naira,
-      amountPaid,
-      change,
-      `order-payment-${orderId}`,
-      actor.userId,
-      actor.name,
-      amountPaid > order.total_naira ? `Cash tendered: ${amountPaid}; change: ${change}` : '',
-      now,
-    ],
-  )
-  await posPool.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)', [
-    orderId,
-    'paid',
-    `Paid ${order.total_naira.toLocaleString('en-NG')} with ${PAYMENT_METHOD_LABELS[method]}`,
-    now,
-  ])
-
+  if (!paid) throw new BadRequestError('Payment was not recorded.')
   const full = await getOrderById(orderId)
   if (full && settings.receipts.printReceiptAfterPayment) {
     await posPool.query(
       `INSERT INTO pos_print_jobs (order_id, ticket_id, station, job_type, status, copies, paper_width, payload, created_at)
        VALUES ($1,NULL,'cashier','receipt','pending',1,80,$2::jsonb,$3)`,
-      [orderId, JSON.stringify(buildReceiptPayload(full, settings)), now],
+      [orderId, JSON.stringify(buildReceiptPayload(full, settings)), new Date()],
     )
   }
   return (await getOrderById(orderId))!
