@@ -310,7 +310,7 @@ export function TerminalView() {
 
   function openPayment() {
     if (!canCollectPayment) {
-      notify(settings.operation.paymentCollection === 'cashier'
+      notify(settings!.operation.paymentCollection === 'cashier'
         ? 'This restaurant requires the cashier to collect payment.'
         : 'This restaurant assigns payment collection to waiters.', 'error')
       return
