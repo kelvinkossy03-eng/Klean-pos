@@ -117,6 +117,8 @@ export const posCashSessions = pgTable('pos_cash_sessions', {
   status: text('status').notNull().default('open'),
   openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
+  reviewedByUserId: text('reviewed_by_user_id'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   notes: text('notes').notNull().default(''),
 })
 
