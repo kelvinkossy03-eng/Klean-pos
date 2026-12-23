@@ -24,6 +24,7 @@ function toOrderInput(value: unknown): CreateOrderInput {
         ? ((item as { optionIds: unknown[] }).optionIds.filter((id): id is string => typeof id === 'string').slice(0, 20))
         : [],
       notes: typeof (item as { notes?: unknown })?.notes === 'string' ? ((item as { notes: string }).notes.slice(0, 240)) : '',
+      plateNumber: Number.isFinite(Number((item as { plateNumber?: unknown })?.plateNumber)) ? Math.max(1, Math.min(40, Math.floor(Number((item as { plateNumber?: unknown }).plateNumber)))) : 1,
     })),
     discountPercent: typeof input.discountPercent === 'number' ? input.discountPercent : 0,
     tipNaira: typeof input.tipNaira === 'number' ? input.tipNaira : 0,
