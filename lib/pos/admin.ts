@@ -298,6 +298,10 @@ export async function createStaff(
   actorUserId: string,
 ): Promise<PosStaff> {
   if (!BACK_OFFICE_ROLES.includes(actorRole)) throw new BadRequestError('You cannot add staff.')
+  const settings = await getPosSettings()
+  if (input.role === 'cashier' && !settings.operation.cashierEnabled) {
+    throw new BadRequestError('The cashier role is disabled in this restaurant’s operating settings.')
+  }
   if (actorRole === 'manager' && !ASSIGNABLE_BY_MANAGER.includes(input.role)) {
     throw new BadRequestError('Only an admin or director can assign management roles.')
   }
