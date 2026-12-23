@@ -218,6 +218,9 @@ export async function requireApiStaff(): Promise<{ context: StaffSessionContext;
   if (result.state === 'anonymous') throw new ApiAuthError('Sign in to continue.', 401)
   if (result.state === 'inactive') throw new ApiAuthError('Your staff account is pending approval or suspended.', 403)
   const settings = await getPosSettings()
+  if (result.context.actualRole === 'cashier' && !settings.operation.cashierEnabled) {
+    throw new ApiAuthError('The cashier role is disabled for this restaurant. Ask a manager to enable it or assign you another role.', 403)
+  }
   if (!isDeviceAllowedForRole(settings, result.context.pairedDevice, result.context.actualRole)) {
     throw new ApiAuthError('This device is not approved for POS use. Ask a manager to pair it.', 403)
   }
