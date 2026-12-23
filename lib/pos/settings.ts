@@ -1,4 +1,4 @@
-import { posPool } from '@/lib/pos/db'
+import { cookies } from 'next/headers'\nimport { pool } from '@/lib/db'\nimport { posPool, getPosTenantScope } from '@/lib/pos/db'
 import { DEFAULT_POS_SETTINGS, type PosSettings } from '@/lib/pos/types'
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? DeepPartial<T[K]> : T[K] }
@@ -28,8 +28,28 @@ async function getActiveBranchId(): Promise<number | null> {
 
 export async function getPosSettings(): Promise<PosSettings> {
   try {
-    const result = await posPool.query<{ data: unknown }>(
-      'SELECT data FROM pos_branch_settings WHERE branch_id = NULLIF(current_setting(\'app.branch_id\', true), \'\')::bigint LIMIT 1',
+    const tenant = await getPosTenantScope()
+    if (tenant) {
+      const result = await posPool.query<{ data: unknown }>(
+        'SELECT data FROM pos_branch_settings WHERE branch_id = NULLIF(current_setting(\'app.branch_id\', true), \'\')::bigint LIMIT 1',
+      )
+      if (!result.rows[0]) return DEFAULT_POS_SETTINGS
+      return mergeDeep(DEFAULT_POS_SETTINGS, result.rows[0].data)
+    }
+
+    // Before staff sign-in, a paired terminal's random HttpOnly token is its
+    // credential. It may read only the settings for its assigned branch.
+    const store = await cookies()
+    const token = store.get('pos_device_token')?.value
+    if (!token) return DEFAULT_POS_SETTINGS
+    const result = await pool.query<{ data: unknown }>(
+      `SELECT s.data
+         FROM pos_devices d
+         JOIN pos_branch_settings s ON s.branch_id=d.branch_id
+        WHERE d.token=$1 AND d.status='active'
+          AND d.branch_id IS NOT NULL AND d.restaurant_id IS NOT NULL
+        LIMIT 1`,
+      [token],
     )
     if (!result.rows[0]) return DEFAULT_POS_SETTINGS
     return mergeDeep(DEFAULT_POS_SETTINGS, result.rows[0].data)
