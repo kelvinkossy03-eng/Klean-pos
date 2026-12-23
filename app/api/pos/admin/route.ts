@@ -8,6 +8,7 @@ import {
   deleteMenuItem,
   deleteTable,
   getTodayReport,
+  getRestaurantTodayReport,
   listDevices,
   listStaff,
   refreshPairCode,
@@ -25,11 +26,17 @@ import { MANAGEMENT_ROLES, type PosSettings } from '@/lib/pos/types'
 
 export async function GET(request: Request) {
   try {
-    await requireApiRoles(MANAGEMENT_ROLES)
+    const { context } = await requireApiRoles(MANAGEMENT_ROLES)
     const resource = new URL(request.url).searchParams.get('resource')
     if (resource === 'staff') return NextResponse.json({ staff: await listStaff() })
     if (resource === 'devices') return NextResponse.json({ devices: await listDevices() })
     if (resource === 'report') return NextResponse.json({ report: await getTodayReport() })
+    if (resource === 'consolidated-report') {
+      if (context.actualRole !== 'admin' && context.actualRole !== 'director') {
+        throw new BadRequestError('Only the restaurant owner or director can view consolidated branch reports.')
+      }
+      return NextResponse.json({ report: await getRestaurantTodayReport(context.restaurantId) })
+    }
     if (resource === 'settings') return NextResponse.json({ settings: await getPosSettings() })
     throw new BadRequestError('Unknown resource.')
   } catch (error) {
