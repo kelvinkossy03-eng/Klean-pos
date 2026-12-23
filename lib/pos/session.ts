@@ -43,6 +43,8 @@ export type PosSessionResult =
 function mapStaff(row: StaffRow): PosStaff {
   return {
     id: row.id,
+    restaurantId: row.restaurant_id,
+    branchId: row.branch_id,
     userId: row.user_id,
     name: row.name,
     email: row.email,
