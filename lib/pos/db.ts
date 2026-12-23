@@ -98,9 +98,14 @@ async function clearScope(client: PoolClient) {
 }
 
 async function scopedConnect(): Promise<PoolClient> {
+  // Resolve membership before reserving a pooled connection. Resolving the
+  // tenant scope performs its own queries through the same pool; doing this
+  // after pool.connect() can deadlock when concurrent POS requests occupy
+  // every available connection and then wait for another one.
+  const scope = await getPosTenantScope()
   const client = await pool.connect()
   try {
-    await applyScope(client, await getPosTenantScope())
+    await applyScope(client, scope)
   } catch (error) {
     await clearScope(client).catch(() => undefined)
     client.release()
@@ -126,9 +131,12 @@ async function scopedQuery<T extends QueryResultRow = QueryResultRow>(
   text: string,
   values?: unknown[],
 ): Promise<QueryResult<T>> {
+  // Do not hold a pool slot while tenant resolution performs its own
+  // authentication and membership queries against this same pool.
+  const scope = await getPosTenantScope()
   const client = await pool.connect()
   try {
-    await applyScope(client, await getPosTenantScope())
+    await applyScope(client, scope)
     return await client.query<T>(text, values as never[])
   } finally {
     try {
