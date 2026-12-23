@@ -155,6 +155,10 @@ export function OrdersView() {
 
   return (
     <div className="space-y-5">
+      {(actualRole === 'waiter' || actualRole === 'cashier') && (
+        <CashReconciliationPanel />
+      )}
+
       <SectionHeading
         eyebrow="Tickets & bills"
         title="Orders"
