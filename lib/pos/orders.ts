@@ -117,6 +117,7 @@ interface ItemRow {
   line_total_naira: number
   prep_minutes: number
   sort_order: number
+  plate_number: number
 }
 
 interface TicketRow {
@@ -214,6 +215,7 @@ function mapItem(row: ItemRow): PosOrderItem {
     lineTotalNaira: row.line_total_naira,
     prepMinutes: row.prep_minutes,
     sortOrder: row.sort_order,
+    plateNumber: row.plate_number ?? 1,
   }
 }
 
