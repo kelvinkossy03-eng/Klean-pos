@@ -11,7 +11,7 @@ const ALL_ROLES: StaffRole[] = ['admin', 'director', 'manager', 'waiter', 'cashi
 const ASSIGNABLE_BY_MANAGER: StaffRole[] = ['waiter', 'cashier', 'kitchen', 'bar']
 
 async function staffFetcher(url: string): Promise<{ staff: PosStaff[] }> {
-  const response = await fetch(url, { cache: 'no-store' })
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(12000) })
   const data = (await response.json().catch(() => ({}))) as { staff?: PosStaff[]; error?: string }
   if (!response.ok || !data.staff) throw new Error(data.error ?? 'Could not load staff.')
   return { staff: data.staff }
@@ -37,8 +37,10 @@ async function inviteFetcher(url: string): Promise<{ invites: StaffInvite[] }> {
 }
 export function StaffView() {
   const { actualRole, session, adminPost, notify } = usePos()
-  const { data, mutate } = useSWR<{ staff: PosStaff[] }>('/api/pos/admin?resource=staff', staffFetcher, {
-    refreshInterval: 8000,
+  const { data, error, mutate, isLoading } = useSWR<{ staff: PosStaff[] }>('/api/pos/admin?resource=staff', staffFetcher, {
+    refreshInterval: 15000,
+    errorRetryCount: 2,
+    errorRetryInterval: 5000,
   })
   const [approvalRole, setApprovalRole] = useState<Record<number, StaffRole>>({})
   const [busy, setBusy] = useState(false)
@@ -77,10 +79,26 @@ export function StaffView() {
   const me = data?.staff.find((person) => person.userId === session.user.id)
 
   if (!data) {
+    if (isLoading && !error) {
+      return (
+        <Card className="flex items-center gap-3">
+          <Spinner />
+          <span className="text-sm text-muted-foreground">Loading the team…</span>
+        </Card>
+      )
+    }
+
     return (
-      <Card className="flex items-center gap-3">
-        <Spinner />
-        <span className="text-sm text-muted-foreground">Loading the team…</span>
+      <Card className="space-y-3" role="alert">
+        <div>
+          <h2 className="font-display text-base font-semibold">We couldn’t load your team</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {error instanceof Error ? error.message : 'The staff service did not respond. Check your connection and try again.'}
+          </p>
+        </div>
+        <Button variant="outline" onClick={() => void mutate()}>
+          Try again
+        </Button>
       </Card>
     )
   }
@@ -270,6 +288,15 @@ export function StaffView() {
 
   return (
     <div className="space-y-5">
+      {error && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-500/30" role="status">
+          <p className="text-sm text-muted-foreground">
+            We couldn’t refresh the team list. Showing the last loaded data.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => void mutate()}>Retry</Button>
+        </Card>
+      )}
+
       <SectionHeading
         eyebrow="Team & access"
         title="Staff"
