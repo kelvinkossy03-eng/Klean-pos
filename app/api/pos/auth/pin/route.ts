@@ -1,0 +1,57 @@
+import { NextResponse } from 'next/server'
+import { createSessionForUser } from '@/lib/pos/auth-cookie'
+import { posPool } from '@/lib/pos/db'
+import { devicePolicyMessage, isDeviceAllowedForRole } from '@/lib/pos/device-policy'
+import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
+import { verifyPin } from '@/lib/pos/pin'
+import { getPairedDevice } from '@/lib/pos/session'
+import { getPosSettings } from '@/lib/pos/settings'
+import type { StaffRole } from '@/lib/pos/types'
+import { checkRateLimit, clientKey } from '@/lib/server/rate-limit'
+
+export async function POST(request: Request) {
+  try {
+    const body = (await readJson(request)) as { staffCode?: unknown; staffId?: unknown; pin?: unknown }
+    const staffCode = typeof body.staffCode === 'string' ? body.staffCode.trim().toUpperCase() : ''
+    const staffId = typeof body.staffId === 'number' && Number.isInteger(body.staffId) ? body.staffId : null
+    const pin = typeof body.pin === 'string' ? body.pin.trim() : ''
+    if ((!staffCode && staffId === null) || !pin) throw new BadRequestError('Enter your staff code and PIN.')
+
+    const settings = await getPosSettings()
+    if (settings.devices.terminalAuth === 'nfc') {
+      throw new BadRequestError('PIN sign-in is switched off here. Tap your NFC card instead.')
+    }
+    if (staffId !== null && !settings.staff.showOnTerminal) {
+      throw new BadRequestError('The staff grid is switched off. Enter your staff code instead.')
+    }
+    if (staffId !== null && !(await getPairedDevice())) {
+      throw new BadRequestError('Pick staff from the grid only on a paired terminal. Enter your staff code instead.')
+    }
+
+    const identifier = staffId !== null ? `id:${staffId}` : staffCode
+    if (!checkRateLimit(`pin:${clientKey(request)}:${identifier}`, 8, 5 * 60 * 1000).allowed) {
+      return NextResponse.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, { status: 429 })
+    }
+
+    const result = await posPool.query<{ user_id: string; status: string; pin_hash: string | null; role: StaffRole }>(
+      staffId !== null
+        ? 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE id = $1 LIMIT 1'
+        : 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE upper(staff_code) = $1 LIMIT 1',
+      [staffId !== null ? staffId : staffCode],
+    )
+    const row = result.rows[0]
+    if (!row || !verifyPin(pin, row.pin_hash)) throw new BadRequestError('Staff code or PIN is incorrect.')
+    if (row.status === 'pending') throw new BadRequestError('Your account is still waiting for manager approval.')
+    if (row.status !== 'active') throw new BadRequestError('Your account is suspended. Speak to your manager.')
+
+    const pairedDevice = await getPairedDevice()
+    if (!isDeviceAllowedForRole(settings, pairedDevice, row.role)) {
+      throw new BadRequestError(devicePolicyMessage(settings, pairedDevice))
+    }
+
+    await createSessionForUser(row.user_id)
+    return NextResponse.json({ ok: true, role: row.role })
+  } catch (error) {
+    return jsonError(error)
+  }
+}

@@ -1,0 +1,590 @@
+import { randomBytes, randomInt } from 'node:crypto'
+import { hashPassword } from 'better-auth/crypto'
+import { BadRequestError } from '@/lib/pos/http'
+import { posPool } from '@/lib/pos/db'
+import { listOrders } from '@/lib/pos/orders'
+import { getPosSettings } from '@/lib/pos/settings'
+import { hashPin, isValidPin } from '@/lib/pos/pin'
+import {
+  BACK_OFFICE_ROLES,
+  MANAGEMENT_ROLES,
+  type DeviceMode,
+  type DeviceStation,
+  type DeviceType,
+  type Fulfillment,
+  type MenuOptionGroup,
+  type PosCatalog,
+  type PosCategory,
+  type PosDevice,
+  type PosMenuItem,
+  type PosStaff,
+  type PosTable,
+  type StaffRole,
+  type StaffStatus,
+  type Station,
+} from '@/lib/pos/types'
+
+export async function getCatalog(): Promise<PosCatalog> {
+  const [settings, categoriesResult, itemsResult, tablesResult, activeOrders] = await Promise.all([
+    getPosSettings(),
+    posPool.query<{
+      id: number
+      name: string
+      description: string
+      station_default: Station
+      sort_order: number
+      active: boolean
+    }>('SELECT * FROM pos_categories ORDER BY sort_order, id'),
+    posPool.query<{
+      id: number
+      category_id: number
+      name: string
+      description: string
+      price_naira: number
+      station: Station
+      fulfillment: Fulfillment
+      prep_minutes: number
+      available: boolean
+      featured: boolean
+      track_stock: boolean
+      stock: number | null
+      tags: string[]
+      options: MenuOptionGroup[]
+      sort_order: number
+    }>('SELECT * FROM pos_menu_items ORDER BY sort_order, id'),
+    posPool.query<{ id: number; label: string; zone: string; seats: number; active: boolean; sort_order: number }>(
+      'SELECT * FROM pos_tables ORDER BY sort_order, id',
+    ),
+    listOrders({ scope: 'active', limit: 100 }),
+  ])
+
+  const categories: PosCategory[] = categoriesResult.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    stationDefault: row.station_default,
+    sortOrder: row.sort_order,
+    active: row.active,
+  }))
+  const items: PosMenuItem[] = itemsResult.rows.map((row) => ({
+    id: row.id,
+    categoryId: row.category_id,
+    name: row.name,
+    description: row.description,
+    priceNaira: row.price_naira,
+    station: row.station,
+    fulfillment: row.fulfillment,
+    prepMinutes: row.prep_minutes,
+    available: row.available,
+    featured: row.featured,
+    trackStock: row.track_stock,
+    stock: row.stock,
+    tags: row.tags ?? [],
+    options: row.options ?? [],
+    sortOrder: row.sort_order,
+  }))
+  const tables: PosTable[] = tablesResult.rows.map((row) => ({
+    id: row.id,
+    label: row.label,
+    zone: row.zone,
+    seats: row.seats,
+    active: row.active,
+    sortOrder: row.sort_order,
+  }))
+
+  return { settings, categories, items, tables, activeOrders }
+}
+
+export interface MenuItemInput {
+  id?: number
+  categoryId: number
+  name: string
+  description: string
+  priceNaira: number
+  station: Station
+  fulfillment: Fulfillment
+  prepMinutes: number
+  available: boolean
+  featured: boolean
+  trackStock: boolean
+  stock: number | null
+  tags: string[]
+  options: MenuOptionGroup[]
+}
+
+export async function saveMenuItem(input: MenuItemInput): Promise<PosMenuItem> {
+  const cat = await posPool.query('SELECT id FROM pos_categories WHERE id = $1', [input.categoryId])
+  if (!cat.rowCount) throw new BadRequestError('Choose a valid category.')
+
+  const values = [
+    input.categoryId,
+    input.name.trim(),
+    input.description.trim(),
+    Math.max(0, Math.round(input.priceNaira)),
+    input.station,
+    input.fulfillment,
+    Math.max(0, Math.min(240, Math.round(input.prepMinutes))),
+    input.available,
+    input.featured,
+    input.trackStock,
+    input.trackStock ? (input.stock ?? 0) : null,
+    JSON.stringify(input.tags ?? []),
+    JSON.stringify(input.options ?? []),
+  ]
+
+  if (input.id) {
+    const result = await posPool.query<{ id: number }>(
+      `UPDATE pos_menu_items SET category_id=$1, name=$2, description=$3, price_naira=$4, station=$5, fulfillment=$6,
+         prep_minutes=$7, available=$8, featured=$9, track_stock=$10, stock=$11, tags=$12::jsonb, options=$13::jsonb, updated_at=now()
+       WHERE id=$14 RETURNING id`,
+      [...values, input.id],
+    )
+    if (!result.rowCount) throw new BadRequestError('Menu item not found.')
+    return (await getMenuItem(input.id))!
+  }
+  const result = await posPool.query<{ id: number }>(
+    `INSERT INTO pos_menu_items (category_id, name, description, price_naira, station, fulfillment, prep_minutes, available, featured, track_stock, stock, tags, options, sort_order)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb, (SELECT COALESCE(MAX(sort_order),0)+1 FROM pos_menu_items WHERE category_id=$1))
+     RETURNING id`,
+    values,
+  )
+  return (await getMenuItem(result.rows[0].id))!
+}
+
+async function getMenuItem(id: number): Promise<PosMenuItem | null> {
+  const result = await posPool.query<{
+    id: number
+    category_id: number
+    name: string
+    description: string
+    price_naira: number
+    station: Station
+    fulfillment: Fulfillment
+    prep_minutes: number
+    available: boolean
+    featured: boolean
+    track_stock: boolean
+    stock: number | null
+    tags: string[]
+    options: MenuOptionGroup[]
+    sort_order: number
+  }>('SELECT * FROM pos_menu_items WHERE id = $1', [id])
+  const row = result.rows[0]
+  if (!row) return null
+  return {
+    id: row.id,
+    categoryId: row.category_id,
+    name: row.name,
+    description: row.description,
+    priceNaira: row.price_naira,
+    station: row.station,
+    fulfillment: row.fulfillment,
+    prepMinutes: row.prep_minutes,
+    available: row.available,
+    featured: row.featured,
+    trackStock: row.track_stock,
+    stock: row.stock,
+    tags: row.tags ?? [],
+    options: row.options ?? [],
+    sortOrder: row.sort_order,
+  }
+}
+
+export async function deleteMenuItem(id: number): Promise<void> {
+  const used = await posPool.query('SELECT 1 FROM pos_order_items WHERE menu_item_id = $1 LIMIT 1', [id])
+  if (used.rowCount) {
+    await posPool.query('UPDATE pos_menu_items SET available = false, updated_at = now() WHERE id = $1', [id])
+    return
+  }
+  await posPool.query('DELETE FROM pos_menu_items WHERE id = $1', [id])
+}
+
+export async function saveCategory(input: {
+  id?: number
+  name: string
+  description: string
+  stationDefault: Station
+  active: boolean
+}): Promise<void> {
+  if (input.id) {
+    await posPool.query(
+      'UPDATE pos_categories SET name=$1, description=$2, station_default=$3, active=$4 WHERE id=$5',
+      [input.name.trim(), input.description.trim(), input.stationDefault, input.active, input.id],
+    )
+    return
+  }
+  await posPool.query(
+    `INSERT INTO pos_categories (name, description, station_default, active, sort_order)
+     VALUES ($1,$2,$3,$4, (SELECT COALESCE(MAX(sort_order),0)+1 FROM pos_categories))`,
+    [input.name.trim(), input.description.trim(), input.stationDefault, input.active],
+  )
+}
+
+export async function deleteCategory(id: number): Promise<void> {
+  const items = await posPool.query('SELECT 1 FROM pos_menu_items WHERE category_id = $1 LIMIT 1', [id])
+  if (items.rowCount) throw new BadRequestError('Move or delete the items in this category first.')
+  await posPool.query('DELETE FROM pos_categories WHERE id = $1', [id])
+}
+
+export async function saveTable(input: { id?: number; label: string; zone: string; seats: number; active: boolean }): Promise<void> {
+  if (input.id) {
+    await posPool.query('UPDATE pos_tables SET label=$1, zone=$2, seats=$3, active=$4 WHERE id=$5', [
+      input.label.trim(),
+      input.zone.trim() || 'Main hall',
+      Math.max(1, Math.min(40, input.seats)),
+      input.active,
+      input.id,
+    ])
+    return
+  }
+  await posPool.query(
+    `INSERT INTO pos_tables (label, zone, seats, active, sort_order)
+     VALUES ($1,$2,$3,$4,(SELECT COALESCE(MAX(sort_order),0)+1 FROM pos_tables))`,
+    [input.label.trim(), input.zone.trim() || 'Main hall', Math.max(1, Math.min(40, input.seats)), input.active],
+  )
+}
+
+export async function deleteTable(id: number): Promise<void> {
+  const open = await posPool.query(
+    "SELECT 1 FROM pos_orders WHERE table_id = $1 AND status NOT IN ('completed','cancelled') LIMIT 1",
+    [id],
+  )
+  if (open.rowCount) throw new BadRequestError('This table has an open order.')
+  await posPool.query('DELETE FROM pos_tables WHERE id = $1', [id])
+}
+
+interface StaffQueryRow {
+  id: number
+  user_id: string
+  staff_code: string
+  role: StaffRole
+  requested_role: StaffRole | null
+  status: StaffStatus
+  phone: string
+  pin_hash: string | null
+  nfc_uid: string | null
+  created_at: Date
+  updated_at: Date
+  name: string
+  email: string
+}
+
+export async function listStaff(): Promise<PosStaff[]> {
+  const result = await posPool.query<StaffQueryRow>(
+    `SELECT sp.*, u.name, u.email FROM staff_profiles sp JOIN "user" u ON u.id = sp.user_id ORDER BY sp.id`,
+  )
+  return result.rows.map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    name: row.name,
+    email: row.email,
+    staffCode: row.staff_code,
+    role: row.role,
+    requestedRole: row.requested_role,
+    status: row.status,
+    phone: row.phone,
+    hasPin: Boolean(row.pin_hash),
+    nfcUid: row.nfc_uid,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  }))
+}
+
+const ASSIGNABLE_BY_MANAGER: StaffRole[] = ['waiter', 'cashier', 'kitchen', 'bar']
+
+export async function createStaff(
+  input: { name: string; email: string; phone: string; role: StaffRole; pin: string; password: string },
+  actorRole: StaffRole,
+): Promise<PosStaff> {
+  if (!BACK_OFFICE_ROLES.includes(actorRole)) throw new BadRequestError('You cannot add staff.')
+  if (actorRole === 'manager' && !ASSIGNABLE_BY_MANAGER.includes(input.role)) {
+    throw new BadRequestError('Only an admin or director can assign management roles.')
+  }
+  if (!isValidPin(input.pin)) throw new BadRequestError('PIN must be 4 to 6 digits.')
+  if (input.password.length < 8) throw new BadRequestError('Password must be at least 8 characters.')
+  const email = input.email.trim().toLowerCase()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestError('Enter a valid email address.')
+
+  const existing = await posPool.query('SELECT 1 FROM "user" WHERE lower(email) = $1', [email])
+  if (existing.rowCount) throw new BadRequestError('A staff account with that email already exists.')
+
+  const userId = randomBytes(16).toString('hex')
+  const now = new Date()
+  const hashed = await hashPassword(input.password)
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const staffCode = `IDR-${randomInt(100, 999)}${randomInt(10, 99)}`
+    try {
+      const client = await posPool.connect()
+      try {
+        await client.query('BEGIN')
+        await client.query(
+          `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") VALUES ($1,$2,$3,true,$4,$4)`,
+          [userId, input.name.trim(), email, now],
+        )
+        await client.query(
+          `INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
+           VALUES ($1,$2,'credential',$3,$4,$5,$5)`,
+          [randomBytes(16).toString('hex'), userId, userId, hashed, now],
+        )
+        await client.query(
+          `INSERT INTO staff_profiles (user_id, staff_code, role, status, phone, pin_hash, pin_updated_at, created_at, updated_at)
+           VALUES ($1,$2,$3,'active',$4,$5,$6,$6,$6)`,
+          [userId, staffCode, input.role, input.phone.trim(), hashPin(input.pin), now],
+        )
+        await client.query('COMMIT')
+        const staff = await listStaff()
+        return staff.find((person) => person.userId === userId)!
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') continue
+      throw error
+    }
+  }
+  throw new BadRequestError('Could not generate a unique staff code. Please try again.')
+}
+
+export interface StaffUpdateInput {
+  id: number
+  name?: string
+  phone?: string
+  role?: StaffRole
+  status?: StaffStatus
+  pin?: string
+  nfcUid?: string | null
+}
+
+export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole, actorUserId: string): Promise<void> {
+  if (!BACK_OFFICE_ROLES.includes(actorRole)) throw new BadRequestError('You cannot edit staff.')
+  const result = await posPool.query<StaffQueryRow>(
+    `SELECT sp.*, u.name, u.email FROM staff_profiles sp JOIN "user" u ON u.id = sp.user_id WHERE sp.id = $1`,
+    [input.id],
+  )
+  const target = result.rows[0]
+  if (!target) throw new BadRequestError('Staff member not found.')
+  if (target.user_id === actorUserId) {
+    if (input.role && input.role !== target.role) throw new BadRequestError('You cannot change your own role.')
+    if (input.status && input.status !== target.status) throw new BadRequestError('You cannot change your own account status.')
+  }
+  if (actorRole === 'manager') {
+    if (!ASSIGNABLE_BY_MANAGER.includes(target.role) || (input.role && !ASSIGNABLE_BY_MANAGER.includes(input.role))) {
+      throw new BadRequestError('Only an admin or director can manage management accounts.')
+    }
+  }
+  if (input.role && !['admin', 'director', 'manager', 'waiter', 'cashier', 'kitchen', 'bar'].includes(input.role)) {
+    throw new BadRequestError('Invalid role.')
+  }
+  if (input.pin !== undefined && !isValidPin(input.pin)) throw new BadRequestError('PIN must be 4 to 6 digits.')
+  if (input.nfcUid) {
+    const uid = input.nfcUid.trim().toUpperCase().replace(/[^0-9A-F]/g, '')
+    if (uid.length < 4 || uid.length > 32) throw new BadRequestError('NFC card UID should be 4–32 hex characters.')
+    const clash = await posPool.query('SELECT 1 FROM staff_profiles WHERE upper(nfc_uid) = $1 AND id <> $2', [uid, input.id])
+    if (clash.rowCount) throw new BadRequestError('That NFC card is already assigned to another staff member.')
+  }
+
+  const client = await posPool.connect()
+  try {
+    await client.query('BEGIN')
+    if (input.name !== undefined) {
+      await client.query('UPDATE "user" SET name = $1, "updatedAt" = now() WHERE id = $2', [input.name.trim(), target.user_id])
+    }
+    const staffSets: string[] = []
+    const staffValues: unknown[] = []
+    const add = (column: string, value: unknown) => {
+      staffValues.push(value)
+      staffSets.push(`${column} = $${staffValues.length}`)
+    }
+    if (input.phone !== undefined) add('phone', input.phone.trim())
+    if (input.role !== undefined) add('role', input.role)
+    if (input.status !== undefined) {
+      add('status', input.status)
+      if (input.status === 'active') staffSets.push('requested_role = NULL')
+    }
+    if (input.pin !== undefined) {
+      staffValues.push(hashPin(input.pin))
+      staffSets.push(`pin_hash = $${staffValues.length}`, 'pin_updated_at = now()')
+    }
+    if (input.nfcUid !== undefined) {
+      const uid = input.nfcUid ? input.nfcUid.trim().toUpperCase().replace(/[^0-9A-F]/g, '') : null
+      add('nfc_uid', uid)
+    }
+    if (staffSets.length > 0) {
+      staffValues.push(input.id)
+      await client.query(
+        `UPDATE staff_profiles SET ${staffSets.join(', ')}, updated_at = now() WHERE id = $${staffValues.length}`,
+        staffValues,
+      )
+    }
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK')
+    if ((error as { code?: string }).code === '23505') throw new BadRequestError('That NFC card is already assigned to another staff member.')
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+export async function removeStaff(id: number, actorUserId: string): Promise<void> {
+  const result = await posPool.query<{ user_id: string }>('SELECT user_id FROM staff_profiles WHERE id = $1', [id])
+  const row = result.rows[0]
+  if (!row) return
+  if (row.user_id === actorUserId) throw new BadRequestError('You cannot remove your own account.')
+  await posPool.query('UPDATE staff_profiles SET status = $1, updated_at = now() WHERE id = $2', ['suspended', id])
+}
+
+interface DeviceRow {
+  id: number
+  name: string
+  type: DeviceType
+  mode: DeviceMode
+  station: DeviceStation
+  status: 'active' | 'revoked'
+  pair_code: string
+  pair_code_expires_at: Date
+  paired_at: Date | null
+  last_seen_at: Date | null
+  created_at: Date
+}
+
+function mapDevice(row: DeviceRow): PosDevice {
+  return {
+    id: row.id,
+    name: row.name,
+    type: row.type,
+    mode: row.mode,
+    station: row.station,
+    status: row.status,
+    pairCode: row.pair_code,
+    pairCodeExpiresAt: row.pair_code_expires_at.toISOString(),
+    pairedAt: row.paired_at ? row.paired_at.toISOString() : null,
+    lastSeenAt: row.last_seen_at ? row.last_seen_at.toISOString() : null,
+    createdAt: row.created_at.toISOString(),
+  }
+}
+
+export async function listDevices(): Promise<PosDevice[]> {
+  const result = await posPool.query<DeviceRow>('SELECT * FROM pos_devices ORDER BY id DESC LIMIT 50')
+  return result.rows.map(mapDevice)
+}
+
+export async function createDevice(input: {
+  name: string
+  type: DeviceType
+  mode: DeviceMode
+  station: DeviceStation
+}): Promise<PosDevice> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const pairCode = String(randomInt(100000, 999999))
+    try {
+      const result = await posPool.query<DeviceRow>(
+        `INSERT INTO pos_devices (name, type, mode, station, status, pair_code, pair_code_expires_at)
+         VALUES ($1,$2,$3,$4,'active',$5, now() + interval '30 minutes') RETURNING *`,
+        [input.name.trim(), input.type, input.mode, input.station, pairCode],
+      )
+      return mapDevice(result.rows[0])
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') continue
+      throw error
+    }
+  }
+  throw new BadRequestError('Could not generate a pairing code. Please try again.')
+}
+
+export async function revokeDevice(id: number): Promise<void> {
+  await posPool.query("UPDATE pos_devices SET status = 'revoked', token = NULL WHERE id = $1", [id])
+}
+
+export async function deleteDevice(id: number): Promise<void> {
+  await posPool.query('DELETE FROM pos_devices WHERE id = $1', [id])
+}
+
+export async function refreshPairCode(id: number): Promise<PosDevice> {
+  const pairCode = String(randomInt(100000, 999999))
+  const result = await posPool.query<DeviceRow>(
+    "UPDATE pos_devices SET pair_code = $1, pair_code_expires_at = now() + interval '30 minutes', status = 'active' WHERE id = $2 RETURNING *",
+    [pairCode, id],
+  )
+  if (!result.rows[0]) throw new BadRequestError('Device not found.')
+  return mapDevice(result.rows[0])
+}
+
+export interface ReportSummary {
+  orderCount: number
+  paidCount: number
+  revenueNaira: number
+  averageTicketNaira: number
+  unpaidNaira: number
+  openOrders: number
+  paymentMix: { method: string; count: number; totalNaira: number }[]
+  stationMix: { station: string; quantity: number; totalNaira: number }[]
+  topItems: { name: string; quantity: number; totalNaira: number }[]
+  staffSales: { staffName: string; orders: number; totalNaira: number }[]
+  hourly: { hour: number; totalNaira: number; orders: number }[]
+}
+
+export async function getTodayReport(): Promise<ReportSummary> {
+  const [totals, payments, stations, topItems, staff, hourly] = await Promise.all([
+    posPool.query<{ orders: number; paid: number; revenue: number; unpaid: number; open: number }>(
+      `SELECT count(*)::int AS orders,
+              count(*) FILTER (WHERE payment_status = 'paid')::int AS paid,
+              COALESCE(sum(total_naira) FILTER (WHERE payment_status = 'paid'), 0)::int AS revenue,
+              COALESCE(sum(total_naira) FILTER (WHERE payment_status = 'unpaid' AND status NOT IN ('cancelled')), 0)::int AS unpaid,
+              count(*) FILTER (WHERE status NOT IN ('completed','cancelled'))::int AS open
+         FROM pos_orders
+        WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'`,
+    ),
+    posPool.query<{ method: string; count: number; total: number }>(
+      `SELECT COALESCE(payment_method, 'unpaid') AS method, count(*)::int AS count, COALESCE(sum(total_naira), 0)::int AS total
+         FROM pos_orders
+        WHERE created_at >= date_trunc('day', now()) AND payment_status = 'paid'
+        GROUP BY 1 ORDER BY total DESC`,
+    ),
+    posPool.query<{ station: string; quantity: number; total: number }>(
+      `SELECT i.station, COALESCE(sum(i.quantity), 0)::int AS quantity, COALESCE(sum(i.line_total_naira), 0)::int AS total
+         FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
+        WHERE o.created_at >= date_trunc('day', now()) AND o.payment_status = 'paid'
+        GROUP BY i.station`,
+    ),
+    posPool.query<{ name: string; quantity: number; total: number }>(
+      `SELECT i.name, sum(i.quantity)::int AS quantity, sum(i.line_total_naira)::int AS total
+         FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
+        WHERE o.created_at >= date_trunc('day', now()) AND o.payment_status = 'paid'
+        GROUP BY i.name ORDER BY quantity DESC LIMIT 6`,
+    ),
+    posPool.query<{ staff_name: string; orders: number; total: number }>(
+      `SELECT COALESCE(staff_name, 'Unassigned') AS staff_name, count(*)::int AS orders, COALESCE(sum(total_naira), 0)::int AS total
+         FROM pos_orders
+        WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'
+        GROUP BY 1 ORDER BY total DESC LIMIT 8`,
+    ),
+    posPool.query<{ hour: number; orders: number; total: number }>(
+      `SELECT EXTRACT(HOUR FROM created_at)::int AS hour, count(*)::int AS orders, COALESCE(sum(total_naira), 0)::int AS total
+         FROM pos_orders
+        WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'
+        GROUP BY 1 ORDER BY 1`,
+    ),
+  ])
+
+  const t = totals.rows[0]
+  return {
+    orderCount: t.orders,
+    paidCount: t.paid,
+    revenueNaira: t.revenue,
+    averageTicketNaira: t.paid > 0 ? Math.round(t.revenue / t.paid) : 0,
+    unpaidNaira: t.unpaid,
+    openOrders: t.open,
+    paymentMix: payments.rows.map((row) => ({ method: row.method, count: row.count, totalNaira: row.total })),
+    stationMix: stations.rows.map((row) => ({ station: row.station, quantity: row.quantity, totalNaira: row.total })),
+    topItems: topItems.rows.map((row) => ({ name: row.name, quantity: row.quantity, totalNaira: row.total })),
+    staffSales: staff.rows.map((row) => ({ staffName: row.staff_name, orders: row.orders, totalNaira: row.total })),
+    hourly: hourly.rows.map((row) => ({ hour: row.hour, orders: row.orders, totalNaira: row.total })),
+  }
+}
+
+export { MANAGEMENT_ROLES }

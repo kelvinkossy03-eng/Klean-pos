@@ -1,0 +1,518 @@
+'use client'
+
+import { useState } from 'react'
+import useSWR from 'swr'
+import { Check, Clock3, KeyRound, Nfc, Pencil, Plus, ShieldAlert, UserPlus, Users } from 'lucide-react'
+import { postJson, usePos } from '@/components/pos/app-context'
+import { Button, Card, EmptyState, Field, Modal, Pill, SectionHeading, SelectInput, Spinner, TextInput } from '@/components/pos/ui'
+import { ROLE_LABELS, ROLE_SHORT_LABELS, type PosStaff, type StaffRole, type StaffStatus } from '@/lib/pos/types'
+
+const ALL_ROLES: StaffRole[] = ['admin', 'director', 'manager', 'waiter', 'cashier', 'kitchen', 'bar']
+const ASSIGNABLE_BY_MANAGER: StaffRole[] = ['waiter', 'cashier', 'kitchen', 'bar']
+
+async function staffFetcher(url: string): Promise<{ staff: PosStaff[] }> {
+  const response = await fetch(url, { cache: 'no-store' })
+  const data = (await response.json().catch(() => ({}))) as { staff?: PosStaff[]; error?: string }
+  if (!response.ok || !data.staff) throw new Error(data.error ?? 'Could not load staff.')
+  return { staff: data.staff }
+}
+
+export function StaffView() {
+  const { actualRole, session, adminPost, notify } = usePos()
+  const { data, mutate } = useSWR<{ staff: PosStaff[] }>('/api/pos/admin?resource=staff', staffFetcher, {
+    refreshInterval: 8000,
+  })
+  const [approvalRole, setApprovalRole] = useState<Record<number, StaffRole>>({})
+  const [busy, setBusy] = useState(false)
+  const [addOpen, setAddOpen] = useState(false)
+  const [addName, setAddName] = useState('')
+  const [addEmail, setAddEmail] = useState('')
+  const [addPhone, setAddPhone] = useState('')
+  const [addRole, setAddRole] = useState<StaffRole>('waiter')
+  const [addPin, setAddPin] = useState('')
+  const [addPassword, setAddPassword] = useState('')
+
+  const [editTarget, setEditTarget] = useState<PosStaff | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editPhone, setEditPhone] = useState('')
+  const [editRole, setEditRole] = useState<StaffRole>('waiter')
+  const [editStatus, setEditStatus] = useState<StaffStatus>('active')
+  const [editPin, setEditPin] = useState('')
+  const [editNfc, setEditNfc] = useState('')
+
+  const [myPin, setMyPin] = useState('')
+  const [myNfc, setMyNfc] = useState('')
+
+  const isManager = actualRole === 'manager'
+  const assignableRoles = isManager ? ASSIGNABLE_BY_MANAGER : ALL_ROLES
+  const me = data?.staff.find((person) => person.userId === session.user.id)
+
+  if (!data) {
+    return (
+      <Card className="flex items-center gap-3">
+        <Spinner />
+        <span className="text-sm text-muted-foreground">Loading the team…</span>
+      </Card>
+    )
+  }
+
+  const pending = data.staff.filter((person) => person.status === 'pending')
+  const everyoneElse = data.staff.filter((person) => person.status !== 'pending')
+
+  function canManage(person: PosStaff): boolean {
+    if (!isManager) return true
+    return ASSIGNABLE_BY_MANAGER.includes(person.role)
+  }
+
+  async function refresh() {
+    await mutate()
+  }
+
+  async function approve(person: PosStaff) {
+    const requested = person.requestedRole ?? person.role
+    const role = approvalRole[person.id] ?? (assignableRoles.includes(requested) ? requested : assignableRoles[0])
+    setBusy(true)
+    try {
+      await adminPost('staff.update', { id: person.id, role, status: 'active' })
+      notify(`${person.name} approved as ${ROLE_LABELS[role]}`, 'success')
+      await refresh()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not approve this request.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function setStatus(person: PosStaff, status: StaffStatus, message: string) {
+    setBusy(true)
+    try {
+      await adminPost('staff.update', { id: person.id, status })
+      notify(message, 'success')
+      await refresh()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not update this account.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openEdit(person: PosStaff) {
+    setEditTarget(person)
+    setEditName(person.name)
+    setEditPhone(person.phone)
+    setEditRole(person.role)
+    setEditStatus(person.status)
+    setEditPin('')
+    setEditNfc(person.nfcUid ?? '')
+  }
+
+  async function saveEdit() {
+    if (!editTarget) return
+    const payload: Record<string, unknown> = { id: editTarget.id }
+    if (editName.trim() && editName.trim() !== editTarget.name) payload.name = editName.trim()
+    if (editPhone.trim() !== editTarget.phone) payload.phone = editPhone.trim()
+    if (editRole !== editTarget.role) payload.role = editRole
+    if (editStatus !== editTarget.status) payload.status = editStatus
+    if (editPin.trim()) payload.pin = editPin.trim()
+    const nextNfc = editNfc.trim().toUpperCase().replace(/[^0-9A-F]/g, '')
+    if (nextNfc !== (editTarget.nfcUid ?? '')) payload.nfcUid = nextNfc || null
+    setBusy(true)
+    try {
+      await adminPost('staff.update', payload)
+      notify(`${editName.trim() || editTarget.name} updated`, 'success')
+      setEditTarget(null)
+      await refresh()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not save the changes.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function addStaff() {
+    if (addName.trim().length < 2) {
+      notify('Enter the staff member’s full name.', 'error')
+      return
+    }
+    if (addPassword.length < 8) {
+      notify('Password must be at least 8 characters.', 'error')
+      return
+    }
+    if (!/^\d{4,6}$/.test(addPin.trim())) {
+      notify('PIN must be 4 to 6 digits.', 'error')
+      return
+    }
+    setBusy(true)
+    try {
+      const result = await adminPost<{ staff: PosStaff }>('staff.create', {
+        name: addName,
+        email: addEmail,
+        phone: addPhone,
+        role: addRole,
+        pin: addPin.trim(),
+        password: addPassword,
+      })
+      notify(`${result.staff.name} added — staff code ${result.staff.staffCode}`, 'success')
+      setAddOpen(false)
+      setAddName('')
+      setAddEmail('')
+      setAddPhone('')
+      setAddRole('waiter')
+      setAddPin('')
+      setAddPassword('')
+      await refresh()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not add this staff member.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function selfService(action: 'set_pin' | 'register_nfc' | 'clear_nfc', body: Record<string, unknown>, message: string) {
+    setBusy(true)
+    try {
+      await postJson('/api/pos/me', 'POST', { action, ...body })
+      notify(message, 'success')
+      setMyPin('')
+      setMyNfc('')
+      await refresh()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not update your sign-in.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <SectionHeading
+        eyebrow="Team & access"
+        title="Staff"
+        description="Approve sign-up requests, assign roles, set PINs and register NFC cards. Managers can manage floor and station staff; only an admin or director can create management accounts."
+        action={
+          <Button onClick={() => setAddOpen(true)} className="self-start">
+            <Plus className="size-4" aria-hidden="true" /> Add staff
+          </Button>
+        }
+      />
+
+      <section aria-labelledby="requests-title">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="requests-title" className="flex items-center gap-2 font-display text-xl font-semibold tracking-tight">
+            <Clock3 className="size-5 text-primary" aria-hidden="true" /> Requests
+          </h2>
+          <Pill tone={pending.length > 0 ? 'primary' : 'muted'}>{pending.length} pending</Pill>
+        </div>
+
+        {pending.length === 0 ? (
+          <p className="mt-2 rounded-xl border border-dashed border-border px-4 py-5 text-sm leading-relaxed text-muted-foreground">
+            No one is waiting. When a new staff member signs up they pick the role they are applying for, and their
+            request shows up here for approval.
+          </p>
+        ) : (
+          <ul className="mt-3 grid gap-3 md:grid-cols-2">
+            {pending.map((person) => {
+              const requested = person.requestedRole ?? person.role
+              const selected = approvalRole[person.id] ?? (assignableRoles.includes(requested) ? requested : assignableRoles[0])
+              return (
+                <li key={person.id}>
+                  <Card className="border-primary/40 bg-primary/[0.06]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">{person.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{person.email}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          <span className="font-mono">{person.staffCode}</span>
+                          {person.phone ? ` · ${person.phone}` : ''}
+                        </p>
+                      </div>
+                      <Pill tone="primary">Applied: {ROLE_LABELS[requested]}</Pill>
+                    </div>
+
+                    <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+                      <Field label="Approve as" className="flex-1">
+                        <SelectInput value={selected} onChange={(event) => setApprovalRole((current) => ({ ...current, [person.id]: event.target.value as StaffRole }))}>
+                          {assignableRoles.map((role) => (
+                            <option key={role} value={role}>
+                              {ROLE_LABELS[role]}
+                            </option>
+                          ))}
+                        </SelectInput>
+                      </Field>
+                      <div className="flex gap-2">
+                        <Button disabled={busy} onClick={() => void approve(person)}>
+                          <Check className="size-4" aria-hidden="true" /> Approve
+                        </Button>
+                        <Button variant="outline" disabled={busy} onClick={() => void setStatus(person, 'suspended', `${person.name} suspended`)}>
+                          Decline
+                        </Button>
+                      </div>
+                    </div>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="team-title">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="team-title" className="flex items-center gap-2 font-display text-xl font-semibold tracking-tight">
+            <Users className="size-5 text-primary" aria-hidden="true" /> Team
+          </h2>
+          <span className="font-mono text-xs text-muted-foreground">{everyoneElse.length} accounts</span>
+        </div>
+
+        {everyoneElse.length === 0 ? (
+          <div className="mt-3">
+            <EmptyState title="No active staff yet" description="Add the first team member with the button above." />
+          </div>
+        ) : (
+          <ul className="mt-3 grid gap-2.5 md:grid-cols-2">
+            {everyoneElse.map((person) => {
+              const self = person.userId === session.user.id
+              const manageable = canManage(person) && !self
+              return (
+                <li key={person.id}>
+                  <Card className="flex h-full flex-col gap-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">
+                          {person.name}
+                          {self && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(you)</span>}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">{person.email}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                          <span className="font-mono">{person.staffCode}</span>
+                          {person.phone && <span>{person.phone}</span>}
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <Pill tone="neutral">{ROLE_SHORT_LABELS[person.role]}</Pill>
+                        <Pill tone={person.status === 'active' ? 'accent' : 'danger'}>
+                          {person.status === 'active' ? 'Active' : 'Suspended'}
+                        </Pill>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1">
+                        <KeyRound className="size-3.5" aria-hidden="true" />
+                        {person.hasPin ? 'PIN set' : 'No PIN'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1">
+                        <Nfc className="size-3.5" aria-hidden="true" />
+                        {person.nfcUid ? <span className="font-mono">{person.nfcUid}</span> : 'No card'}
+                      </span>
+                    </div>
+
+                    {manageable ? (
+                      <div className="mt-auto flex flex-wrap gap-2">
+                        <Button size="sm" variant="outline" onClick={() => openEdit(person)}>
+                          <Pencil className="size-3.5" aria-hidden="true" /> Edit
+                        </Button>
+                        {person.status === 'active' ? (
+                          <Button size="sm" variant="danger" disabled={busy} onClick={() => void setStatus(person, 'suspended', `${person.name} suspended`)}>
+                            <ShieldAlert className="size-3.5" aria-hidden="true" /> Suspend
+                          </Button>
+                        ) : (
+                          <Button size="sm" disabled={busy} onClick={() => void setStatus(person, 'active', `${person.name} reactivated`)}>
+                            <Check className="size-3.5" aria-hidden="true" /> Reactivate
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-auto text-xs text-muted-foreground">
+                        {self
+                          ? 'Use “Your sign-in” below to set your own PIN or card. Ask an admin to change your role.'
+                          : 'Only an admin or director can change a management account.'}
+                      </p>
+                    )}
+                  </Card>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="my-signin-title">
+        <Card>
+          <h2 id="my-signin-title" className="font-display text-xl font-semibold tracking-tight">
+            Your sign-in
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            Set a PIN for quick terminal sign-in, or register an NFC staff card. Staff code{' '}
+            <span className="font-mono text-foreground">{me?.staffCode ?? '—'}</span> · {me?.hasPin ? 'PIN set' : 'No PIN yet'} ·{' '}
+            {me?.nfcUid ? `card ${me.nfcUid}` : 'no card'}
+          </p>
+
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <Field label="New PIN (4–6 digits)" className="flex-1">
+                <TextInput
+                  type="password"
+                  inputMode="numeric"
+                  value={myPin}
+                  onChange={(event) => setMyPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  maxLength={6}
+                  placeholder="••••"
+                  className="font-mono tracking-[0.3em]"
+                />
+              </Field>
+              <Button
+                disabled={busy || !/^\d{4,6}$/.test(myPin)}
+                onClick={() => void selfService('set_pin', { pin: myPin }, 'PIN updated')}
+              >
+                Save PIN
+              </Button>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <Field label="NFC card UID" className="flex-1">
+                <TextInput
+                  value={myNfc}
+                  onChange={(event) => setMyNfc(event.target.value.toUpperCase())}
+                  maxLength={32}
+                  placeholder="04F1E2D3C4B5A6"
+                  className="font-mono"
+                />
+              </Field>
+              <Button disabled={busy || myNfc.trim().length < 4} onClick={() => void selfService('register_nfc', { uid: myNfc }, 'NFC card registered')}>
+                Register card
+              </Button>
+              {me?.nfcUid && (
+                <Button variant="outline" disabled={busy} onClick={() => void selfService('clear_nfc', {}, 'NFC card removed')}>
+                  Remove
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+      </section>
+
+      <Modal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add a staff member"
+        description="They can sign in straight away with this email, password, staff code and PIN."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setAddOpen(false)}>
+              Cancel
+            </Button>
+            <Button disabled={busy} onClick={() => void addStaff()}>
+              {busy ? 'Adding…' : 'Add staff'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Field label="Full name">
+            <TextInput value={addName} onChange={(event) => setAddName(event.target.value)} maxLength={80} placeholder="Tola Balogun" />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Email">
+              <TextInput type="email" value={addEmail} onChange={(event) => setAddEmail(event.target.value)} maxLength={160} placeholder="tola@idera.ng" />
+            </Field>
+            <Field label="Phone">
+              <TextInput value={addPhone} onChange={(event) => setAddPhone(event.target.value)} maxLength={32} placeholder="0804 567 8901" />
+            </Field>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Role">
+              <SelectInput value={addRole} onChange={(event) => setAddRole(event.target.value as StaffRole)}>
+                {assignableRoles.map((role) => (
+                  <option key={role} value={role}>
+                    {ROLE_LABELS[role]}
+                  </option>
+                ))}
+              </SelectInput>
+            </Field>
+            <Field label="PIN">
+              <TextInput
+                type="password"
+                inputMode="numeric"
+                value={addPin}
+                onChange={(event) => setAddPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                maxLength={6}
+                placeholder="4–6 digits"
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Password">
+              <TextInput
+                type="password"
+                value={addPassword}
+                onChange={(event) => setAddPassword(event.target.value)}
+                maxLength={72}
+                placeholder="8+ characters"
+              />
+            </Field>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={editTarget !== null}
+        onClose={() => setEditTarget(null)}
+        title={editTarget ? `Edit ${editTarget.name}` : 'Edit staff'}
+        description={editTarget ? `Staff code ${editTarget.staffCode} · ${editTarget.email}` : undefined}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setEditTarget(null)}>
+              Cancel
+            </Button>
+            <Button disabled={busy} onClick={() => void saveEdit()}>
+              {busy ? 'Saving…' : 'Save changes'}
+            </Button>
+          </>
+        }
+      >
+        {editTarget && (
+          <div className="space-y-3">
+            <Field label="Full name">
+              <TextInput value={editName} onChange={(event) => setEditName(event.target.value)} maxLength={80} />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Phone">
+                <TextInput value={editPhone} onChange={(event) => setEditPhone(event.target.value)} maxLength={32} />
+              </Field>
+              <Field label="Role">
+                <SelectInput value={editRole} onChange={(event) => setEditRole(event.target.value as StaffRole)}>
+                  {assignableRoles.map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABELS[role]}
+                    </option>
+                  ))}
+                </SelectInput>
+              </Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Status">
+                <SelectInput value={editStatus} onChange={(event) => setEditStatus(event.target.value as StaffStatus)}>
+                  <option value="active">Active</option>
+                  <option value="suspended">Suspended</option>
+                </SelectInput>
+              </Field>
+              <Field label="Reset PIN" hint="Leave blank to keep current">
+                <TextInput
+                  type="password"
+                  inputMode="numeric"
+                  value={editPin}
+                  onChange={(event) => setEditPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  maxLength={6}
+                  placeholder="4–6 digits"
+                  className="font-mono"
+                />
+              </Field>
+              <Field label="NFC card UID" hint="Blank removes the card">
+                <TextInput value={editNfc} onChange={(event) => setEditNfc(event.target.value.toUpperCase())} maxLength={32} className="font-mono" />
+              </Field>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  )
+}

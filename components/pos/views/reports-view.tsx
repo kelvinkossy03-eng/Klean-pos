@@ -1,0 +1,190 @@
+'use client'
+
+import useSWR from 'swr'
+import { ChartColumn } from 'lucide-react'
+import { usePos } from '@/components/pos/app-context'
+import { Card, EmptyState, SectionHeading, Spinner } from '@/components/pos/ui'
+import type { ReportSummary } from '@/lib/pos/admin'
+import { formatNaira } from '@/lib/pos/format'
+import { PAYMENT_METHOD_LABELS, STATION_LABELS, type PaymentMethod } from '@/lib/pos/types'
+
+async function reportFetcher(url: string): Promise<{ report: ReportSummary }> {
+  const response = await fetch(url, { cache: 'no-store' })
+  const data = (await response.json().catch(() => ({}))) as { report?: ReportSummary; error?: string }
+  if (!response.ok || !data.report) throw new Error(data.error ?? 'Could not load the report.')
+  return { report: data.report }
+}
+
+export function ReportsView() {
+  const { catalog } = usePos()
+  const { data, error } = useSWR<{ report: ReportSummary }>('/api/pos/admin?resource=report', reportFetcher, {
+    refreshInterval: 20000,
+  })
+  const report = data?.report
+  const peakHourly = report ? Math.max(1, ...report.hourly.map((row) => row.totalNaira)) : 1
+
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        eyebrow="Today"
+        title="Reports"
+        description="Sales, payment mix and staff numbers for the current trading day. Refreshes while you watch."
+      />
+
+      {error && !report ? (
+        <Card>
+          <p className="text-sm text-destructive">{error instanceof Error ? error.message : 'Could not load the report.'}</p>
+        </Card>
+      ) : !report ? (
+        <Card className="flex items-center gap-3">
+          <Spinner />
+          <p className="text-sm text-muted-foreground">Crunching today’s numbers…</p>
+        </Card>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Card>
+              <p className="text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Revenue</p>
+              <p className="mt-2 font-display text-3xl leading-none font-semibold tabular-nums">{formatNaira(report.revenueNaira)}</p>
+              <p className="mt-2 text-xs text-muted-foreground">{report.paidCount} paid tickets</p>
+            </Card>
+            <Card>
+              <p className="text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Average ticket</p>
+              <p className="mt-2 font-display text-3xl leading-none font-semibold tabular-nums">
+                {formatNaira(report.averageTicketNaira)}
+              </p>
+              <p className="mt-2 text-xs text-muted-foreground">{report.orderCount} orders today</p>
+            </Card>
+            <Card>
+              <p className="text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Unpaid</p>
+              <p className="mt-2 font-display text-3xl leading-none font-semibold tabular-nums">{formatNaira(report.unpaidNaira)}</p>
+              <p className="mt-2 text-xs text-muted-foreground">Open bills on the floor</p>
+            </Card>
+            <Card>
+              <p className="text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">Open orders</p>
+              <p className="mt-2 font-display text-3xl leading-none font-semibold tabular-nums">{report.openOrders}</p>
+              <p className="mt-2 text-xs text-muted-foreground">Still being prepared or served</p>
+            </Card>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <h2 className="font-display text-xl font-semibold tracking-tight">Payment mix</h2>
+              {report.paymentMix.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState title="No payments yet today" description="Take a payment from the terminal or an unpaid order to see the split." />
+                </div>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {report.paymentMix.map((row) => {
+                    const share = report.revenueNaira > 0 ? Math.round((row.totalNaira / report.revenueNaira) * 100) : 0
+                    const label =
+                      row.method === 'unpaid'
+                        ? 'Unpaid'
+                        : PAYMENT_METHOD_LABELS[row.method as PaymentMethod] ?? row.method
+                    return (
+                      <li key={row.method}>
+                        <div className="flex items-center justify-between gap-3 text-sm">
+                          <span className="font-medium">{label}</span>
+                          <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                            {row.count}× · {formatNaira(row.totalNaira)} · {share}%
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-secondary">
+                          <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(3, share)}%` }} />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Card>
+
+            <Card>
+              <h2 className="font-display text-xl font-semibold tracking-tight">Station mix</h2>
+              {report.stationMix.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState title="Nothing sold yet" description="Kitchen and bar sales will appear here." />
+                </div>
+              ) : (
+                <ul className="mt-4 space-y-3">
+                  {report.stationMix.map((row) => (
+                    <li key={row.station} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background/40 px-4 py-3">
+                      <span>
+                        <span className="block text-sm font-semibold">
+                          {STATION_LABELS[row.station as keyof typeof STATION_LABELS] ?? row.station}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">{row.quantity} items sold</span>
+                      </span>
+                      <span className="font-mono text-sm font-semibold tabular-nums">{formatNaira(row.totalNaira)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <h3 className="mt-6 font-display text-lg font-semibold tracking-tight">Top items</h3>
+              {report.topItems.length === 0 ? (
+                <p className="mt-2 text-sm text-muted-foreground">Paid items will rank here.</p>
+              ) : (
+                <ul className="mt-3 divide-y divide-border text-sm">
+                  {report.topItems.map((item, index) => (
+                    <li key={item.name} className="flex items-center justify-between gap-3 py-2.5">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="font-mono text-xs text-muted-foreground">{index + 1}</span>
+                        <span className="truncate">{item.name}</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                        {item.quantity}× · {formatNaira(item.totalNaira)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <h2 className="font-display text-xl font-semibold tracking-tight">Sales by hour</h2>
+              {report.hourly.length === 0 ? (
+                <p className="mt-3 text-sm text-muted-foreground">No orders yet today.</p>
+              ) : (
+                <div className="mt-4 flex h-40 items-end gap-1.5" role="img" aria-label="Bar chart of sales by hour today">
+                  {report.hourly.map((row) => (
+                    <div key={row.hour} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                      <span className="w-full rounded-t bg-primary/80" style={{ height: `${Math.max(4, (row.totalNaira / peakHourly) * 100)}%` }} />
+                      <span className="font-mono text-[0.62rem] text-muted-foreground">{String(row.hour).padStart(2, '0')}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="mt-3 text-xs text-muted-foreground">
+                {catalog ? `Time shown in server local time · ${catalog.settings.restaurant.branch}` : 'Hourly order value'}
+              </p>
+            </Card>
+
+            <Card>
+              <h2 className="font-display text-xl font-semibold tracking-tight">Staff sales</h2>
+              {report.staffSales.length === 0 ? (
+                <div className="mt-4">
+                  <EmptyState icon={<ChartColumn className="size-6" aria-hidden="true" />} title="No sales logged yet" />
+                </div>
+              ) : (
+                <ul className="mt-3 divide-y divide-border text-sm">
+                  {report.staffSales.map((row) => (
+                    <li key={row.staffName} className="flex items-center justify-between gap-3 py-2.5">
+                      <span className="min-w-0 truncate font-medium">{row.staffName}</span>
+                      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                        {row.orders} order{row.orders === 1 ? '' : 's'} · {formatNaira(row.totalNaira)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
