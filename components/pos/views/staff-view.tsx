@@ -89,7 +89,7 @@ export function StaffView() {
     }
 
     return (
-      <Card className="space-y-3" role="alert">
+      <Card className="space-y-3">
         <div>
           <h2 className="font-display text-base font-semibold">We couldn’t load your team</h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -289,7 +289,7 @@ export function StaffView() {
   return (
     <div className="space-y-5">
       {error && (
-        <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-500/30" role="status">
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-500/30">
           <p className="text-sm text-muted-foreground">
             We couldn’t refresh the team list. Showing the last loaded data.
           </p>
