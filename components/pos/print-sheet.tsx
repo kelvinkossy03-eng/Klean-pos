@@ -41,6 +41,7 @@ export function PrintSheet({ payload }: { payload: PrintPayload }) {
                 <td style={{ verticalAlign: 'top', padding: '3px 0', width: '26px', fontWeight: 700 }}>{item.quantity}×</td>
                 <td style={{ verticalAlign: 'top', padding: '3px 0' }}>
                   <div style={{ fontWeight: 600 }}>{item.name}</div>
+                  {item.plateNumber && <div style={{ fontSize: '11px', fontWeight: 700 }}>PLATE {item.plateNumber}</div>}
                   {item.options.length > 0 && <div style={{ fontSize: '11px' }}>+ {item.options.join(', ')}</div>}
                   {item.notes && <div style={{ fontSize: '11px', fontStyle: 'italic' }}>Note: {item.notes}</div>}
                 </td>
