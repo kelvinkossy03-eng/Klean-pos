@@ -415,6 +415,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const primaryViews = allowedViews.slice(0, 4)
   const extraViews = allowedViews.slice(4)
   const stationLabel = role === 'kitchen' ? 'Kitchen pass' : role === 'bar' ? 'Bar pass' : 'Pass'
+  const waiterWorkspace = role === 'waiter'
 
   function navLabel(id: ViewId): string {
     return id === 'station' ? stationLabel : NAV_META[id].label
@@ -558,6 +559,13 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
           </header>
 
           <main className="mx-auto max-w-7xl px-4 pt-5 pb-28 sm:px-6 lg:pb-10">
+            {waiterWorkspace && (
+              <div className="mb-5 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+                <p className="text-[0.65rem] font-bold tracking-[0.16em] text-primary uppercase">Floor service workspace</p>
+                <p className="mt-1 text-sm font-semibold">Take orders · Manage tables · Track service</p>
+                <p className="mt-1 text-xs text-muted-foreground">Your waiter workspace is focused on guest service. Business controls and reports stay in the owner / manager dashboard.</p>
+              </div>
+            )}
             {catalogError && !catalog ? (
               <div className="rounded-2xl border border-destructive/40 bg-destructive/10 px-4 py-5 text-sm text-destructive">
                 {catalogError}
