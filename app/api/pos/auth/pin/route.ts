@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createSessionForUser } from '@/lib/pos/auth-cookie'
-import { posPool } from '@/lib/pos/db'
+import { pool } from '@/lib/db'
 import { devicePolicyMessage, isDeviceAllowedForRole } from '@/lib/pos/device-policy'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
 import { verifyPin } from '@/lib/pos/pin'
@@ -18,13 +18,17 @@ export async function POST(request: Request) {
     if ((!staffCode && staffId === null) || !pin) throw new BadRequestError('Enter your staff code and PIN.')
 
     const settings = await getPosSettings()
+    const pairedDevice = await getPairedDevice()
+    if (!pairedDevice?.branchId || !pairedDevice.restaurantId) {
+      throw new BadRequestError('Pair this terminal with the restaurant before staff PIN sign-in.')
+    }
     if (settings.devices.terminalAuth === 'nfc') {
       throw new BadRequestError('PIN sign-in is switched off here. Tap your NFC card instead.')
     }
     if (staffId !== null && !settings.staff.showOnTerminal) {
       throw new BadRequestError('The staff grid is switched off. Enter your staff code instead.')
     }
-    if (staffId !== null && !(await getPairedDevice())) {
+    if (staffId !== null && !pairedDevice) {
       throw new BadRequestError('Pick staff from the grid only on a paired terminal. Enter your staff code instead.')
     }
 
@@ -33,18 +37,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
-    const result = await posPool.query<{ user_id: string; status: string; pin_hash: string | null; role: StaffRole }>(
+    const result = await pool.query<{ user_id: string; status: string; pin_hash: string | null; role: StaffRole }>(
       staffId !== null
-        ? 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE id = $1 LIMIT 1'
-        : 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE upper(staff_code) = $1 LIMIT 1',
-      [staffId !== null ? staffId : staffCode],
+        ? 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE id = $1 AND branch_id = $2 AND restaurant_id = $3 LIMIT 1'
+        : 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE upper(staff_code) = $1 AND branch_id = $2 AND restaurant_id = $3 LIMIT 1',
+      staffId !== null
+        ? [staffId, pairedDevice.branchId, pairedDevice.restaurantId]
+        : [staffCode, pairedDevice.branchId, pairedDevice.restaurantId],
     )
     const row = result.rows[0]
     if (!row || !verifyPin(pin, row.pin_hash)) throw new BadRequestError('Staff code or PIN is incorrect.')
     if (row.status === 'pending') throw new BadRequestError('Your account is still waiting for manager approval.')
     if (row.status !== 'active') throw new BadRequestError('Your account is suspended. Speak to your manager.')
 
-    const pairedDevice = await getPairedDevice()
+    if (row.role === 'cashier' && !settings.operation.cashierEnabled) throw new BadRequestError('The cashier role is disabled for this restaurant.')
     if (!isDeviceAllowedForRole(settings, pairedDevice, row.role)) {
       throw new BadRequestError(devicePolicyMessage(settings, pairedDevice))
     }
