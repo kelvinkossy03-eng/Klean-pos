@@ -217,7 +217,7 @@ export function SettingsView() {
           <SaveButton section="stations" />
         </div>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Each station can show a live kitchen/bar display (KDS) or send tickets to a thermal printer — or do both with auto-print.
+          Choose a live screen or a printer-only station independently for the kitchen and bar. For printer-only service, keep one paired station device signed in and connected to the thermal printer; new tickets will print from that device.
         </p>
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           {(['kitchen', 'bar'] as Station[]).map((station) => {
@@ -260,7 +260,7 @@ export function SettingsView() {
                 </div>
                 <div className="mt-2 border-t border-border pt-1">
                   <Toggle label="Station enabled" checked={config.enabled} onChange={(value) => patchStation(station, { enabled: value })} />
-                  <Toggle label="Auto-print tickets" description="Print new tickets as soon as they are fired." checked={config.autoPrint} onChange={(value) => patchStation(station, { autoPrint: value })} />
+                  <Toggle label="Auto-print tickets" description="Automatically open the ticket for printing on the signed-in station device when a new order is fired." checked={config.autoPrint} onChange={(value) => patchStation(station, { autoPrint: value })} />
                   <Toggle label="Ticket sound" checked={config.kdsSound} onChange={(value) => patchStation(station, { kdsSound: value })} />
                 </div>
               </div>
