@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { posPool } from '@/lib/pos/db'
+import { pool } from '@/lib/db'
 import { jsonError } from '@/lib/pos/http'
 import { getPairedDevice } from '@/lib/pos/session'
 import { getPosSettings } from '@/lib/pos/settings'
@@ -13,10 +13,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ staff: [] })
     }
     const [settings, device] = await Promise.all([getPosSettings(), getPairedDevice()])
-    if (!device || settings.devices.terminalLogin !== 'grid' || !settings.staff.showOnTerminal) {
+    if (!device?.branchId || !device.restaurantId || settings.devices.terminalLogin !== 'grid' || !settings.staff.showOnTerminal) {
       return NextResponse.json({ staff: [] })
     }
-    const result = await posPool.query<{
+    const result = await pool.query<{
       id: number
       name: string
       role: string
@@ -26,9 +26,10 @@ export async function GET(request: Request) {
       `SELECT sp.id, u.name, sp.role, sp.pin_hash, sp.nfc_uid
          FROM staff_profiles sp
          JOIN "user" u ON u.id = sp.user_id
-        WHERE sp.status = 'active'
+        WHERE sp.status = 'active' AND sp.branch_id = $1 AND sp.restaurant_id = $2
         ORDER BY sp.role, u.name
         LIMIT 60`,
+      [device.branchId, device.restaurantId],
     )
     return NextResponse.json({
       staff: result.rows.map((row) => ({
