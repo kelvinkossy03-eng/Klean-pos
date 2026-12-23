@@ -447,7 +447,7 @@ export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole,
         `UPDATE pos_restaurant_memberships
             SET role = COALESCE($1, role), status = COALESCE($2, status), updated_at = now()
           WHERE user_id = $3
-            AND restaurant_id = NULLIF(current_setting('app.restaurant_id', true), '')::bigint`,
+            AND restaurant_id = (SELECT restaurant_id FROM pos_branches WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint)`,
         [input.role ?? null, input.status === 'suspended' ? 'suspended' : input.status === 'active' ? 'active' : null, target.user_id],
       )
     }
