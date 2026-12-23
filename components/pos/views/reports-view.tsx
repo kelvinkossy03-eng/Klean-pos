@@ -16,8 +16,41 @@ async function reportFetcher(url: string): Promise<{ report: ReportSummary }> {
   return { report: data.report }
 }
 
+interface ConsolidatedBranch {
+  branchId: number
+  branchName: string
+  orderCount: number
+  paidCount: number
+  revenueNaira: number
+  unpaidNaira: number
+  openOrders: number
+}
+
+interface ConsolidatedReport {
+  branchCount: number
+  orderCount: number
+  paidCount: number
+  revenueNaira: number
+  unpaidNaira: number
+  openOrders: number
+  branches: ConsolidatedBranch[]
+}
+
+async function consolidatedFetcher(url: string): Promise<{ report: ConsolidatedReport }> {
+  const response = await fetch(url, { cache: 'no-store' })
+  const data = (await response.json().catch(() => ({}))) as { report?: ConsolidatedReport; error?: string }
+  if (!response.ok || !data.report) throw new Error(data.error ?? 'Could not load the consolidated report.')
+  return { report: data.report }
+}
+
 export function ReportsView() {
-  const { catalog } = usePos()
+  const { catalog, actualRole, session } = usePos()
+  const canSeeAllBranches = actualRole === 'admin' || actualRole === 'director'
+  const { data: consolidatedData, error: consolidatedError } = useSWR<{ report: ConsolidatedReport }>(
+    canSeeAllBranches ? '/api/pos/admin?resource=consolidated-report' : null,
+    consolidatedFetcher,
+    { refreshInterval: 30000 },
+  )
   const { data, error } = useSWR<{ report: ReportSummary }>('/api/pos/admin?resource=report', reportFetcher, {
     refreshInterval: 20000,
   })
@@ -186,6 +219,64 @@ export function ReportsView() {
           </div>
         </>
       )}
+      {canSeeAllBranches && (
+        <Card>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold tracking-tight">All branches · today</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Combined trading figures across every active branch in this restaurant.</p>
+            </div>
+            <span className="rounded-full border border-border px-2.5 py-1 text-xs font-semibold">
+              {consolidatedData?.report.branchCount ?? session.branches.length} branches
+            </span>
+          </div>
+          {consolidatedError && !consolidatedData ? (
+            <p className="mt-3 text-sm text-destructive">{consolidatedError instanceof Error ? consolidatedError.message : 'Could not load branch totals.'}</p>
+          ) : !consolidatedData ? (
+            <div className="mt-4 flex items-center gap-3"><Spinner /><span className="text-sm text-muted-foreground">Loading all branch totals…</span></div>
+          ) : (
+            <>
+              <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <div className="rounded-xl bg-background/50 p-3">
+                  <p className="text-xs text-muted-foreground">Combined revenue</p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums">{formatNaira(consolidatedData.report.revenueNaira)}</p>
+                </div>
+                <div className="rounded-xl bg-background/50 p-3">
+                  <p className="text-xs text-muted-foreground">Orders today</p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums">{consolidatedData.report.orderCount}</p>
+                </div>
+                <div className="rounded-xl bg-background/50 p-3">
+                  <p className="text-xs text-muted-foreground">Unpaid bills</p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums">{formatNaira(consolidatedData.report.unpaidNaira)}</p>
+                </div>
+                <div className="rounded-xl bg-background/50 p-3">
+                  <p className="text-xs text-muted-foreground">Open orders</p>
+                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums">{consolidatedData.report.openOrders}</p>
+                </div>
+              </div>
+              <div className="mt-4 divide-y divide-border">
+                {consolidatedData.report.branches.map((branch) => (
+                  <div key={branch.branchId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 sm:grid-cols-[minmax(0,1.4fr)_repeat(3,auto)]">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">{branch.branchName}</p>
+                      <p className="text-xs text-muted-foreground">{branch.orderCount} orders · {branch.paidCount} paid · {branch.openOrders} open</p>
+                    </div>
+                    <div className="text-right sm:min-w-28">
+                      <p className="font-mono text-sm font-semibold tabular-nums">{formatNaira(branch.revenueNaira)}</p>
+                      <p className="text-[11px] text-muted-foreground">Revenue</p>
+                    </div>
+                    <div className="hidden text-right sm:block sm:min-w-28">
+                      <p className="font-mono text-sm tabular-nums">{formatNaira(branch.unpaidNaira)}</p>
+                      <p className="text-[11px] text-muted-foreground">Unpaid</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </Card>
+      )}
+
       <CashReconciliationPanel />
     </div>
   )
