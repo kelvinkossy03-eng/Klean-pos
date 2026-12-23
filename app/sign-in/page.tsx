@@ -73,8 +73,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
           <SignInForm
             restaurantName={settings.restaurant.name}
             showDemo={process.env.NODE_ENV === 'development'}
-            canUsePin={settings.devices.terminalAuth !== 'nfc'}
-            canUseNfc={settings.devices.terminalAuth !== 'pin'}
+            canUsePin={settings.operation.staffIdentification === 'pin' || settings.operation.staffIdentification === 'pin_or_nfc'}
+            canUseNfc={settings.operation.staffIdentification === 'nfc' || settings.operation.staffIdentification === 'pin_or_nfc'}
             terminalLogin={settings.devices.terminalLogin}
             showStaffGrid={settings.staff.showOnTerminal}
             deviceMode={pairedDevice?.mode ?? null}
