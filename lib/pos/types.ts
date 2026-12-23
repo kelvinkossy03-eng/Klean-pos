@@ -530,6 +530,7 @@ export interface PrintPayload {
   items: {
     quantity: number
     name: string
+    plateNumber?: number
     options: string[]
     notes: string
   }[]
