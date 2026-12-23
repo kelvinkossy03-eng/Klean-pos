@@ -295,6 +295,7 @@ const ASSIGNABLE_BY_MANAGER: StaffRole[] = ['waiter', 'cashier', 'kitchen', 'bar
 export async function createStaff(
   input: { name: string; email: string; phone: string; role: StaffRole; pin: string; password: string },
   actorRole: StaffRole,
+  actorUserId: string,
 ): Promise<PosStaff> {
   if (!BACK_OFFICE_ROLES.includes(actorRole)) throw new BadRequestError('You cannot add staff.')
   if (actorRole === 'manager' && !ASSIGNABLE_BY_MANAGER.includes(input.role)) {
@@ -331,6 +332,27 @@ export async function createStaff(
           `INSERT INTO staff_profiles (user_id, staff_code, role, status, phone, pin_hash, pin_updated_at, created_at, updated_at)
            VALUES ($1,$2,$3,'active',$4,$5,$6,$6,$6)`,
           [userId, staffCode, input.role, input.phone.trim(), hashPin(input.pin), now],
+        )
+        const activeBranch = await client.query<{ id: number; restaurant_id: number }>(
+          `SELECT id, restaurant_id FROM pos_branches
+            WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint AND status = 'active'`,
+        )
+        const branch = activeBranch.rows[0]
+        if (!branch) throw new BadRequestError('Select an active branch before adding staff.')
+        await client.query(
+          `INSERT INTO pos_restaurant_memberships (restaurant_id, user_id, role, status)
+           VALUES ($1, $2, $3, 'active')`,
+          [branch.restaurant_id, userId, input.role],
+        )
+        await client.query(
+          `INSERT INTO pos_branch_memberships (branch_id, user_id, can_manage_staff, can_manage_menu, can_manage_reports)
+           VALUES ($1, $2, $3, $3, $3)`,
+          [branch.id, userId, input.role === 'manager'],
+        )
+        await client.query(
+          `INSERT INTO pos_audit_log (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
+           VALUES ($1, $2, $3, $4, 'staff.created', 'staff', $5, $6::jsonb)`,
+          [branch.restaurant_id, branch.id, actorUserId, '', userId, JSON.stringify({ role: input.role, email })],
         )
         await client.query('COMMIT')
         const staff = await listStaff()
@@ -416,8 +438,17 @@ export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole,
     if (staffSets.length > 0) {
       staffValues.push(input.id)
       await client.query(
-        `UPDATE staff_profiles SET ${staffSets.join(', ')}, updated_at = now() WHERE id = $${staffValues.length}`,
+        `UPDATE staff_profiles SET ${staffSets.join(', ')}, updated_at = now() WHERE id = ${staffValues.length}`,
         staffValues,
+      )
+    }
+    if (input.role !== undefined || input.status !== undefined) {
+      await client.query(
+        `UPDATE pos_restaurant_memberships
+            SET role = COALESCE($1, role), status = COALESCE($2, status), updated_at = now()
+          WHERE user_id = $3
+            AND restaurant_id = NULLIF(current_setting('app.restaurant_id', true), '')::bigint`,
+        [input.role ?? null, input.status === 'suspended' ? 'suspended' : input.status === 'active' ? 'active' : null, target.user_id],
       )
     }
     await client.query('COMMIT')
@@ -436,6 +467,10 @@ export async function removeStaff(id: number, actorUserId: string): Promise<void
   if (!row) return
   if (row.user_id === actorUserId) throw new BadRequestError('You cannot remove your own account.')
   await posPool.query('UPDATE staff_profiles SET status = $1, updated_at = now() WHERE id = $2', ['suspended', id])
+  await posPool.query(
+    `UPDATE pos_restaurant_memberships SET status = 'suspended', updated_at = now() WHERE user_id = $1`,
+    [row.user_id],
+  )
 }
 
 interface DeviceRow {
