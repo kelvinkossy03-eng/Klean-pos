@@ -29,6 +29,7 @@ interface CartLine {
   optionIds: string[]
   optionNames: string[]
   notes: string
+  plateNumber: number
 }
 
 const CART_KEY = 'idera-pos-draft-cart'
@@ -55,6 +56,7 @@ export function TerminalView() {
   const [guestName, setGuestName] = useState('')
   const [guestPhone, setGuestPhone] = useState('')
   const [guestCount, setGuestCount] = useState('')
+  const [activePlate, setActivePlate] = useState(1)
   const [orderNotes, setOrderNotes] = useState('')
   const [discountPercent, setDiscountPercent] = useState('0')
   const [tipNaira, setTipNaira] = useState(0)
@@ -155,6 +157,7 @@ export function TerminalView() {
         optionIds: [],
         optionNames: [],
         notes: '',
+        plateNumber: activePlate,
       })
       return
     }
@@ -200,6 +203,7 @@ export function TerminalView() {
       optionIds: chosenIds,
       optionNames: chosenNames,
       notes: configNotes.trim(),
+      plateNumber: activePlate,
     })
     setActiveItem(null)
   }
@@ -260,6 +264,7 @@ export function TerminalView() {
           quantity: line.quantity,
           optionIds: line.optionIds,
           notes: line.notes,
+          plateNumber: line.plateNumber,
         })),
         discountPercent: discountValue,
         tipNaira: tip,
@@ -286,6 +291,7 @@ export function TerminalView() {
       setGuestName('')
       setGuestPhone('')
       setGuestCount('')
+      setActivePlate(1)
       setPayOpen(false)
       setCartOpen(false)
       void refreshCatalog()
@@ -377,6 +383,25 @@ export function TerminalView() {
         </Field>
       </div>
 
+      {orderType === 'dine_in' && (
+        <div className="rounded-xl border border-border p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-sm font-semibold">Guest plates</span>
+            <span className="text-xs text-muted-foreground">Add items to the selected plate</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {Array.from({ length: Math.max(4, activePlate) }, (_, index) => index + 1).map((plate) => (
+              <button key={plate} type="button" onClick={() => setActivePlate(plate)} aria-pressed={activePlate === plate}
+                className={cn('h-9 rounded-lg border px-3 text-xs font-semibold', activePlate === plate ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground')}>
+                Plate {plate}
+              </button>
+            ))}
+            <button type="button" onClick={() => setActivePlate((current) => Math.min(40, current + 1))} disabled={activePlate >= 40}
+              className="h-9 rounded-lg border border-dashed border-primary px-3 text-xs font-semibold text-primary">+ Add plate</button>
+          </div>
+        </div>
+      )}
+
       {cart.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
           <ShoppingBag className="mx-auto size-5 text-primary" aria-hidden="true" />
@@ -390,6 +415,7 @@ export function TerminalView() {
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold">{line.name}</p>
+                  {orderType === 'dine_in' && <p className="text-[11px] font-semibold text-primary">Plate {line.plateNumber}</p>}
                   {line.optionNames.length > 0 && (
                     <p className="text-xs text-muted-foreground">+ {line.optionNames.join(', ')}</p>
                   )}
