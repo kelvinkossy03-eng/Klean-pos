@@ -824,6 +824,16 @@ export async function applyTicketAction(ticketId: number, action: TicketAction, 
   }
 
   const settings = await getPosSettings()
+  const printerOnly = settings.stations[ticket.station].mode === 'printer'
+  if (printerOnly && action !== 'reprint') {
+    const allowedManualAction =
+      (action === 'serve' && actor.role === 'waiter') ||
+      (action === 'ready' && MANAGEMENT_ROLES.includes(actor.role)) ||
+      (action === 'serve' && MANAGEMENT_ROLES.includes(actor.role))
+    if (!allowedManualAction) {
+      throw new BadRequestError('This station is printer-only. Kitchen status changes are managed by a supervisor or waiter after the printed ticket is completed.')
+    }
+  }
 
   if (action === 'reprint') {
     const order = await getOrderById(ticket.order_id)
