@@ -285,7 +285,7 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
     acceptOrders: true,
     pauseMessage: 'Orders are paused for a moment. Please check back shortly.',
     orderTypes: { dineIn: true, takeaway: true, delivery: true },
-    requireTable: true,
+    requireTable: false,
     requireGuestNameForTakeaway: true,
     requirePaymentBeforeFire: false,
     defaultPrepMinutes: 15,
