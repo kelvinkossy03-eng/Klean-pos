@@ -31,6 +31,7 @@ export interface OrderItemInput {
   quantity: number
   optionIds?: string[]
   notes?: string
+  plateNumber?: number
 }
 
 export interface PaymentInput {
@@ -514,6 +515,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         quantity,
         options: selected,
         notes: (item.notes ?? '').slice(0, 240),
+        plateNumber: Math.max(1, Math.min(40, Math.floor(item.plateNumber ?? 1))),
         lineTotalNaira: unitPrice * quantity,
         sortOrder: ++sortOrder,
       }
@@ -639,8 +641,8 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     for (const line of lines) {
       await client.query(
         `INSERT INTO pos_order_items
-          (order_id, menu_item_id, name, station, fulfillment, unit_price_naira, quantity, options, notes, line_total_naira, prep_minutes, sort_order)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12)`,
+          (order_id, menu_item_id, name, station, fulfillment, unit_price_naira, quantity, options, notes, line_total_naira, prep_minutes, sort_order, plate_number)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13)`,
         [
           orderRow.id,
           line.menuItemId,
@@ -654,6 +656,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
           line.lineTotalNaira,
           line.prepMinutes,
           line.sortOrder,
+          line.plateNumber,
         ],
       )
     }
