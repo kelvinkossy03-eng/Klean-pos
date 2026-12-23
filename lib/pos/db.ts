@@ -31,8 +31,22 @@ export async function getPosTenantScope(): Promise<PosTenantScope | null> {
 
     const store = await cookies()
     const requested = Number(store.get('pos_branch_id')?.value)
-    const candidateIds = [Number.isSafeInteger(requested) && requested > 0 ? requested : null, staff.branch_id]
-      .filter((value, index, values): value is number => value != null && values.indexOf(value) === index)
+    const deviceToken = store.get('pos_device_token')?.value
+    let pairedBranchId: number | null = null
+    if (deviceToken) {
+      const paired = await pool.query<{ branch_id: number }>(
+        `SELECT branch_id FROM pos_devices
+          WHERE token=$1 AND status='active' AND restaurant_id=$2
+          LIMIT 1`,
+        [deviceToken, staff.restaurant_id],
+      )
+      pairedBranchId = paired.rows[0]?.branch_id ?? null
+    }
+    const candidateIds = [
+      Number.isSafeInteger(requested) && requested > 0 ? requested : null,
+      pairedBranchId,
+      staff.branch_id,
+    ].filter((value, index, values): value is number => value != null && values.indexOf(value) === index)
 
     for (const branchId of candidateIds) {
       const access = await pool.query<{ id: number; restaurant_id: number }>(
