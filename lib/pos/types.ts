@@ -511,6 +511,8 @@ export interface PosStaff {
 
 export interface PosDevice {
   id: number
+  restaurantId?: number
+  branchId?: number
   name: string
   type: DeviceType
   mode: DeviceMode
