@@ -1,4 +1,3 @@
-import type { PoolClient } from 'pg'
 import { posPool } from '@/lib/pos/db'
 import { BadRequestError } from '@/lib/pos/http'
 import { getPosSettings } from '@/lib/pos/settings'
@@ -63,7 +62,7 @@ export interface Actor {
   role: StaffRole
 }
 
-type Db = Pick<PoolClient, 'query'>
+type Db = Pick<typeof posPool, 'query'>
 
 interface OrderRow {
   id: number
