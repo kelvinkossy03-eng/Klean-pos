@@ -154,7 +154,7 @@ export function CashReconciliationPanel() {
                 <Field label="Cash counted at closing (₦)" hint="Count the physical cash after removing the opening float from the expected sales total.">
                   <TextInput type="number" min={0} max={100000000} inputMode="numeric" value={countedCash} onChange={(event) => setCountedCash(event.target.value)} placeholder="Enter counted cash" />
                 </Field>
-                <Button block disabled={busy || countedCash.trim() === ''} onClick={() => void submitCount()}>
+                <Button className="w-full" disabled={busy || countedCash.trim() === ''} onClick={() => void submitCount()}>
                   <Check className="size-4" aria-hidden="true" /> {busy ? 'Submitting…' : 'Submit cash count'}
                 </Button>
               </div>
@@ -175,7 +175,7 @@ export function CashReconciliationPanel() {
                 <Field label="Opening cash float (₦)">
                   <TextInput type="number" min={0} max={20000000} inputMode="numeric" value={openingFloat} onChange={(event) => setOpeningFloat(event.target.value)} />
                 </Field>
-                <Button block disabled={busy} onClick={() => void startSession()}>
+                <Button className="w-full" disabled={busy} onClick={() => void startSession()}>
                   <CircleDollarSign className="size-4" aria-hidden="true" /> {busy ? 'Opening…' : 'Open cash session'}
                 </Button>
               </div>
