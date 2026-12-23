@@ -115,6 +115,10 @@ export async function getPairedDevice(): Promise<PosDevice | null> {
   }
 }
 
+function pairedDeviceForBranch(branches: PosBranchSummary[], device: PosDevice | null): PosBranchSummary | undefined {
+  return device?.branchId ? branches.find((branch) => branch.id === device.branchId) : undefined
+}
+
 export async function getPosSession(requestedRole?: string | null): Promise<PosSessionResult> {
   let userId: string | null = null
   try {
@@ -179,9 +183,13 @@ export async function getPosSession(requestedRole?: string | null): Promise<PosS
   try {
     const store = await cookies()
     const requestedBranchId = Number(store.get('pos_branch_id')?.value)
-    selectedBranch = availableBranches.find((branch) => branch.id === requestedBranchId) ?? selectedBranch
+    const deviceBranch = pairedDeviceForBranch(availableBranches, await getPairedDevice())
+    selectedBranch =
+      availableBranches.find((branch) => branch.id === requestedBranchId) ??
+      deviceBranch ??
+      selectedBranch
   } catch {
-    // Keep the assigned branch when request cookies are unavailable.
+    // Keep the user's assigned branch when request cookies are unavailable.
   }
 
   const actualRole = staff.role
