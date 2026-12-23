@@ -181,7 +181,7 @@ export function StaffView() {
     try {
       await postJson('/api/pos/branches', 'POST', { action: 'assign_staff', branchId, staffUserId: assignUserId })
       const branch = session.branches.find((item) => item.id === branchId)
-      const person = data.staff.find((item) => item.userId === assignUserId)
+      const person = data?.staff.find((item) => item.userId === assignUserId)
       notify(`${person?.name ?? 'Staff member'} assigned to ${branch?.name ?? 'branch'}`, 'success')
       setAssignUserId('')
     } catch (error) {
