@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import useSWR from 'swr'
 import {
   BookOpen,
+  Building2,
   ChartColumn,
   Ellipsis,
   Flame,
@@ -11,6 +12,7 @@ import {
   LayoutGrid,
   ListOrdered,
   MonitorSmartphone,
+  Plus,
   Settings2,
   Users,
   UtensilsCrossed,
@@ -111,6 +113,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [printPayload, setPrintPayload] = useState<PrintPayload | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [branchBusy, setBranchBusy] = useState(false)
   const printAfterRef = useRef<(() => Promise<unknown> | unknown) | undefined>(undefined)
   const syncingRef = useRef(false)
   const catalogRef = useRef<PosCatalog | undefined>(undefined)
@@ -165,6 +168,31 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       setToasts((current) => current.filter((toast) => toast.id !== id))
     }, 4200)
   }, [])
+
+  const switchBranch = useCallback(async (branchId: number) => {
+    if (!Number.isSafeInteger(branchId) || branchId === session.branchId || branchBusy) return
+    setBranchBusy(true)
+    try {
+      await postJson('/api/pos/branches', 'POST', { action: 'switch', branchId })
+      window.location.reload()
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : 'Could not switch branch.', 'error')
+      setBranchBusy(false)
+    }
+  }, [branchBusy, notify, session.branchId])
+
+  const createBranch = useCallback(async () => {
+    const name = window.prompt('Enter the name of the new branch')
+    if (!name?.trim()) return
+    setBranchBusy(true)
+    try {
+      await postJson('/api/pos/branches', 'POST', { action: 'create', name: name.trim() })
+      window.location.reload()
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : 'Could not create the branch.', 'error')
+      setBranchBusy(false)
+    }
+  }, [notify])
 
   const refreshCatalog = useCallback(() => mutate(), [mutate])
 
@@ -536,6 +564,34 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
                   <span className="rounded-full bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
                     {queue.length} queued
                   </span>
+                )}
+                {session.branches.length > 1 && (
+                  <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Building2 className="hidden size-3.5 sm:block" aria-hidden="true" />
+                    <span className="sr-only">Active restaurant branch</span>
+                    <select
+                      aria-label="Active restaurant branch"
+                      value={String(session.branchId)}
+                      disabled={branchBusy}
+                      onChange={(event) => void switchBranch(Number(event.target.value))}
+                      className="focus-frame h-9 max-w-36 rounded-full border border-border bg-card px-2.5 text-xs font-semibold text-foreground outline-none sm:max-w-48"
+                    >
+                      {session.branches.map((branch) => (
+                        <option key={branch.id} value={String(branch.id)}>{branch.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {(session.actualRole === 'admin' || session.actualRole === 'director') && (
+                  <button
+                    type="button"
+                    onClick={() => void createBranch()}
+                    disabled={branchBusy}
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-border px-2.5 text-xs font-semibold transition-colors hover:bg-secondary disabled:opacity-50 sm:px-3"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">Branch</span>
+                  </button>
                 )}
                 {canSwitchView && (
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
