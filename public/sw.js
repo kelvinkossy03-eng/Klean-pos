@@ -1,5 +1,5 @@
-const CACHE = 'idera-pos-shell-v1'
-const PRECACHE = ['/', '/sign-in', '/pair', '/manifest.webmanifest', '/icon.svg']
+const CACHE = 'klean-pos-shell-v2'
+const PRECACHE = ['/', '/sign-in', '/pair', '/offline', '/manifest.webmanifest', '/icon.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -26,7 +26,7 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key.startsWith('idera-pos-') && key !== CACHE).map((key) => caches.delete(key))),
+        Promise.all(keys.filter((key) => (key.startsWith('idera-pos-') || key.startsWith('klean-pos-')) && key !== CACHE).map((key) => caches.delete(key))),
       )
       .then(() => self.clients.claim()),
   )
@@ -59,7 +59,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       networkFirst(request).catch(async () => {
         const cache = await caches.open(CACHE)
-        return (await cache.match(request)) || (await cache.match('/dashboard')) || Response.error()
+        return (await cache.match(request)) || (await cache.match('/dashboard')) || (await cache.match('/offline')) || Response.error()
       }),
     )
     return
