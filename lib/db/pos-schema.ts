@@ -122,6 +122,21 @@ export const posCashSessions = pgTable('pos_cash_sessions', {
   notes: text('notes').notNull().default(''),
 })
 
+export const posStaffInvites = pgTable('pos_staff_invites', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
+  token: text('token').notNull(),
+  role: text('role').notNull(),
+  invitedEmail: text('invited_email'),
+  createdByUserId: text('created_by_user_id'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  maxUses: integer('max_uses').notNull().default(1),
+  useCount: integer('use_count').notNull().default(0),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 export const posAuditLog = pgTable('pos_audit_log', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
   restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
