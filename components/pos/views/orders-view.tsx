@@ -80,7 +80,11 @@ export function OrdersView() {
   const canVoid =
     FLOOR_ROLES.includes(actualRole) &&
     (!settings.operations.requireManagerForVoid || MANAGEMENT_ROLES.includes(actualRole))
-  const canPay = ['admin', 'director', 'manager', 'waiter', 'cashier'].includes(actualRole)
+  const canPay =
+    MANAGEMENT_ROLES.includes(actualRole) ||
+    settings.operation.paymentCollection === 'mixed' ||
+    (settings.operation.paymentCollection === 'waiter' && actualRole === 'waiter') ||
+    (settings.operation.paymentCollection === 'cashier' && actualRole === 'cashier')
 
   const enabledPaymentMethods: PaymentMethod[] = (['cash', 'transfer', 'pos_card'] as PaymentMethod[]).filter((method) =>
     method === 'cash' ? settings.payments.methods.cash : method === 'transfer' ? settings.payments.methods.transfer : settings.payments.methods.posCard,
