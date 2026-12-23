@@ -205,7 +205,7 @@ export function TerminalView() {
       optionIds: chosenIds,
       optionNames: chosenNames,
       notes: configNotes.trim(),
-      plateNumber: activePlate,
+      plateNumber: settings?.operation.platesEnabled ? activePlate : 1
     })
     setActiveItem(null)
   }
