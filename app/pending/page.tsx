@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 import { Clock3, ShieldAlert } from 'lucide-react'
 import { SignOutButton } from '@/components/auth/sign-out-button'
+import { StaffInviteRecoveryForm } from '@/components/auth/staff-invite-recovery-form'
 import { RefreshStatusButton } from '@/components/auth/refresh-status-button'
 import { getPosSession } from '@/lib/pos/session'
 import { getPosSettings } from '@/lib/pos/settings'
@@ -87,6 +88,8 @@ export default async function PendingPage() {
             </dd>
           </div>
         </dl>
+
+        {pending && !staff.restaurantId && <StaffInviteRecoveryForm />}
 
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
           <RefreshStatusButton />
