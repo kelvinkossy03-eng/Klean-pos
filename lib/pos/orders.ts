@@ -359,7 +359,7 @@ function buildKotPayload(args: {
   createdAt: string
   ticketNumber: string
   stationLabel: string
-  items: { quantity: number; name: string; options: string[]; notes: string }[]
+  items: { quantity: number; name: string; plateNumber?: number; options: string[]; notes: string }[]
   footer: string
 }): PrintPayload {
   return {
@@ -396,6 +396,7 @@ function buildReceiptPayload(order: PosOrder, settings: PosSettings): PrintPaylo
     items: order.items.map((item) => ({
       quantity: item.quantity,
       name: item.name,
+      plateNumber: item.plateNumber,
       options: item.options.map((option) => `${option.groupName}: ${option.optionName}`),
       notes: item.notes,
     })),
@@ -688,6 +689,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         items: stationItems.map((line) => ({
           quantity: line.quantity,
           name: line.name,
+          plateNumber: line.plateNumber,
           options: line.options.map((option) => option.optionName),
           notes: line.notes,
         })),
@@ -810,6 +812,7 @@ export async function applyTicketAction(ticketId: number, action: TicketAction, 
       items: stationItems.map((item) => ({
         quantity: item.quantity,
         name: item.name,
+        plateNumber: item.plateNumber,
         options: item.options.map((option) => option.optionName),
         notes: item.notes,
       })),
