@@ -24,7 +24,7 @@ export type TerminalAuth = 'pin' | 'nfc' | 'pin_or_nfc'
 export type TerminalLogin = 'grid' | 'code'
 export type PrintJobType = 'kot' | 'receipt'
 export type PrintJobStatus = 'pending' | 'printed' | 'failed'
-export type StationMode = 'kds' | 'printer'
+export type StationMode = 'kds' | 'printer' | 'both'
 
 export const POS_ROLES: StaffRole[] = ['admin', 'director', 'manager', 'waiter', 'cashier', 'kitchen', 'bar']
 export const FLOOR_ROLES: StaffRole[] = ['admin', 'director', 'manager', 'waiter', 'cashier']
@@ -169,7 +169,18 @@ export interface StationConfig {
   warnAfterMinutes: number
 }
 
+export interface PosOperationSettings {
+  orderEntry: 'shared_terminal' | 'individual_devices' | 'hybrid'
+  staffIdentification: 'pin' | 'nfc' | 'pin_or_nfc' | 'account'
+  paymentCollection: 'waiter' | 'cashier' | 'mixed'
+  kitchenMode: 'printer' | 'display' | 'both'
+  tableMode: 'required' | 'optional' | 'disabled'
+  platesEnabled: boolean
+  cashierEnabled: boolean
+}
+
 export interface PosSettings {
+  operation: PosOperationSettings
   restaurant: {
     name: string
     legalName: string
@@ -255,6 +266,15 @@ export interface PosSettings {
 }
 
 export const DEFAULT_POS_SETTINGS: PosSettings = {
+  operation: {
+    orderEntry: 'shared_terminal',
+    staffIdentification: 'pin_or_nfc',
+    paymentCollection: 'mixed',
+    kitchenMode: 'both',
+    tableMode: 'optional',
+    platesEnabled: true,
+    cashierEnabled: true,
+  },
   restaurant: {
     name: 'Idera Kitchen & Bar',
     legalName: 'Idera Hospitality Limited',
@@ -556,7 +576,21 @@ export interface PosCatalog {
   activeOrders: PosOrder[]
 }
 
+export interface PosBranchSummary {
+  id: number
+  name: string
+  code: string
+  city: string
+  state: string
+}
+
 export interface StaffSessionContext {
+  restaurantId: number
+  branchId: number
+  branchName: string
+  restaurantName: string
+  restaurantPlan: 'starter' | 'standard' | 'professional'
+  branches: PosBranchSummary[]
   user: {
     id: string
     name: string
