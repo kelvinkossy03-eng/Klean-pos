@@ -355,7 +355,7 @@ export function StaffView() {
           {(inviteData?.invites ?? []).map((invite) => (
             <div key={invite.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5">
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><code className="font-mono text-sm font-semibold tracking-wider">{invite.token}</code><Pill tone={invite.revoked_at ? 'muted' : invite.use_count >= invite.max_uses ? 'warning' : 'success'}>{invite.revoked_at ? 'Revoked' : invite.use_count >= invite.max_uses ? 'Used' : 'Active'}</Pill></div>
+                <div className="flex flex-wrap items-center gap-2"><code className="font-mono text-sm font-semibold tracking-wider">{invite.token}</code><Pill tone={invite.revoked_at ? 'muted' : invite.use_count >= invite.max_uses ? 'muted' : 'primary'}>{invite.revoked_at ? 'Revoked' : invite.use_count >= invite.max_uses ? 'Used' : 'Active'}</Pill></div>
                 <p className="mt-0.5 text-xs text-muted-foreground">{ROLE_LABELS[invite.role]} · {invite.use_count}/{invite.max_uses} uses · expires {new Date(invite.expires_at).toLocaleDateString('en-NG')}</p>
                 {invite.invited_email && <p className="text-xs text-muted-foreground">{invite.invited_email}</p>}
               </div>
