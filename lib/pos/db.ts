@@ -88,6 +88,7 @@ async function scopedConnect(): Promise<PoolClient> {
   try {
     await applyScope(client, await getPosTenantScope())
   } catch (error) {
+    await clearScope(client).catch(() => undefined)
     client.release()
     throw error
   }
