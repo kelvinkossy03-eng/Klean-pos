@@ -46,28 +46,7 @@ export async function POST(request: Request) {
     const action = typeof body.action === 'string' ? body.action : ''
 
     if (action === 'claim') {
-      // Newly signed-up staff pick the job they are asking for before a manager approves them.
-      const session = await auth.api.getSession({ headers: await headers() })
-      const userId = session?.user?.id
-      if (!userId) throw new BadRequestError('Sign in first.')
-      const row = await loadStaffByUserId(userId)
-      if (!row) throw new BadRequestError('Staff profile not found.')
-      if (row.status !== 'pending') {
-        return NextResponse.json({ ok: true, state: row.status === 'active' ? 'active' : 'inactive' })
-      }
-      const settings = await getPosSettings()
-      if (!settings.staff.selfSignUp) throw new BadRequestError('Self sign-up is turned off. Ask a manager to add you.')
-      const requestedRole = typeof body.requestedRole === 'string' ? (body.requestedRole as StaffRole) : null
-      if (!requestedRole || !SIGN_UP_ROLES.includes(requestedRole)) throw new BadRequestError('Choose the role you are applying for.')
-      if (!settings.staff.allowedSignUpRoles.includes(requestedRole as (typeof settings.staff.allowedSignUpRoles)[number])) {
-        throw new BadRequestError('That role is not open for sign-up. Pick another one.')
-      }
-      const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 32) : ''
-      await posPool.query(
-        "UPDATE staff_profiles SET requested_role = $1, phone = $2, updated_at = now() WHERE user_id = $3 AND status = 'pending'",
-        [requestedRole, phone, userId],
-      )
-      return NextResponse.json({ ok: true, state: 'pending' })
+      throw new BadRequestError('Staff sign-up requires a branch invitation code. Ask your restaurant manager to create one and use the invitation link.')
     }
 
     const { staffRow } = await requireApiStaff()
