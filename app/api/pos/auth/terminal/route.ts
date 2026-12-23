@@ -13,7 +13,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ staff: [] })
     }
     const [settings, device] = await Promise.all([getPosSettings(), getPairedDevice()])
-    if (!device?.branchId || !device.restaurantId || settings.devices.terminalLogin !== 'grid' || !settings.staff.showOnTerminal) {
+    if (!device?.branchId || !device.restaurantId || settings.operation.staffIdentification === 'nfc' || settings.operation.staffIdentification === 'account' || settings.devices.terminalLogin !== 'grid' || !settings.staff.showOnTerminal) {
       return NextResponse.json({ staff: [] })
     }
     const result = await pool.query<{
@@ -26,7 +26,9 @@ export async function GET(request: Request) {
       `SELECT sp.id, u.name, sp.role, sp.pin_hash, sp.nfc_uid
          FROM staff_profiles sp
          JOIN "user" u ON u.id = sp.user_id
-        WHERE sp.status = 'active' AND sp.branch_id = $1 AND sp.restaurant_id = $2
+        JOIN pos_restaurant_memberships rm ON rm.restaurant_id=sp.restaurant_id AND rm.user_id=sp.user_id AND rm.status='active'
+        WHERE sp.status = 'active' AND sp.restaurant_id = $2
+          AND (rm.role IN ('admin','director') OR EXISTS (SELECT 1 FROM pos_branch_memberships bm WHERE bm.branch_id=$1 AND bm.user_id=sp.user_id))
         ORDER BY sp.role, u.name
         LIMIT 60`,
       [device.branchId, device.restaurantId],
