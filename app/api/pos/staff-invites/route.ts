@@ -89,6 +89,9 @@ export async function PATCH(request: Request) {
     const email = session?.user?.email?.trim().toLowerCase()
     if (!userId || !email) throw new BadRequestError('Sign in first.')
     const token = typeof body.inviteCode === 'string' ? body.inviteCode.trim().toUpperCase() : ''
+    if (!checkRateLimit(`invite-claim:${clientKey(request)}`, 20, 10 * 60 * 1000).allowed) {
+      return NextResponse.json({ error: 'Too many invitation attempts. Wait a few minutes and try again.' }, { status: 429 })
+    }
     if (!/^[A-F0-9]{12}$/.test(token)) throw new BadRequestError('Enter the 12-character invitation code from your manager.')
 
     const client = await pool.connect()
