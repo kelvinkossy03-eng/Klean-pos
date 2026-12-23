@@ -493,6 +493,8 @@ export interface PosOrder {
 
 export interface PosStaff {
   id: number
+  restaurantId?: number | null
+  branchId?: number | null
   userId: string
   name: string
   email: string
