@@ -24,6 +24,7 @@ import { authClient } from '@/lib/auth-client'
 import { SignOutButton } from '@/components/auth/sign-out-button'
 import { PosAppContext, postJson, type OrderDraft, type PosAppValue, type SubmitOrderResult, type ViewId } from '@/components/pos/app-context'
 import { PrintSheet } from '@/components/pos/print-sheet'
+import { Button, Field, Modal, TextInput } from '@/components/pos/ui'
 import { DevicesView } from '@/components/pos/views/devices-view'
 import { FloorView } from '@/components/pos/views/floor-view'
 import { MenuView } from '@/components/pos/views/menu-view'
@@ -114,6 +115,12 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const [printPayload, setPrintPayload] = useState<PrintPayload | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [branchBusy, setBranchBusy] = useState(false)
+  const [branchCreateOpen, setBranchCreateOpen] = useState(false)
+  const [newBranchName, setNewBranchName] = useState('')
+  const [newBranchAddress, setNewBranchAddress] = useState('')
+  const [newBranchCity, setNewBranchCity] = useState('')
+  const [newBranchState, setNewBranchState] = useState('')
+  const [newBranchPhone, setNewBranchPhone] = useState('')
   const printAfterRef = useRef<(() => Promise<unknown> | unknown) | undefined>(undefined)
   const syncingRef = useRef(false)
   const catalogRef = useRef<PosCatalog | undefined>(undefined)
@@ -182,17 +189,27 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   }, [branchBusy, notify, session.branchId])
 
   const createBranch = useCallback(async () => {
-    const name = window.prompt('Enter the name of the new branch')
-    if (!name?.trim()) return
+    if (newBranchName.trim().length < 2) {
+      notify('Enter a branch name with at least 2 characters.', 'error')
+      return
+    }
     setBranchBusy(true)
     try {
-      await postJson('/api/pos/branches', 'POST', { action: 'create', name: name.trim() })
+      await postJson('/api/pos/branches', 'POST', {
+        action: 'create',
+        name: newBranchName.trim(),
+        address: newBranchAddress.trim(),
+        city: newBranchCity.trim(),
+        state: newBranchState.trim(),
+        phone: newBranchPhone.trim(),
+      })
+      setBranchCreateOpen(false)
       window.location.reload()
     } catch (caught) {
       notify(caught instanceof Error ? caught.message : 'Could not create the branch.', 'error')
       setBranchBusy(false)
     }
-  }, [notify])
+  }, [newBranchAddress, newBranchCity, newBranchName, newBranchPhone, newBranchState, notify])
 
   const refreshCatalog = useCallback(() => mutate(), [mutate])
 
@@ -585,7 +602,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
                 {(session.actualRole === 'admin' || session.actualRole === 'director') && (
                   <button
                     type="button"
-                    onClick={() => void createBranch()}
+                    onClick={() => setBranchCreateOpen(true)}
                     disabled={branchBusy}
                     className="inline-flex h-9 items-center gap-1 rounded-full border border-border px-2.5 text-xs font-semibold transition-colors hover:bg-secondary disabled:opacity-50 sm:px-3"
                   >
@@ -748,6 +765,41 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
             </div>
           </div>
         )}
+
+        <Modal
+          open={branchCreateOpen}
+          onClose={() => setBranchCreateOpen(false)}
+          title="Add a restaurant branch"
+          description="A separate branch workspace will be created with a copy of this branch’s menu, tables and operating settings. Orders and staff records remain separate."
+          footer={
+            <>
+              <Button variant="outline" disabled={branchBusy} onClick={() => setBranchCreateOpen(false)}>Cancel</Button>
+              <Button disabled={branchBusy || newBranchName.trim().length < 2} onClick={() => void createBranch()}>
+                {branchBusy ? 'Creating…' : 'Create branch'}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Field label="Branch name">
+              <TextInput value={newBranchName} onChange={(event) => setNewBranchName(event.target.value)} maxLength={100} placeholder="e.g. Marian Road" />
+            </Field>
+            <Field label="Address">
+              <TextInput value={newBranchAddress} onChange={(event) => setNewBranchAddress(event.target.value)} maxLength={180} placeholder="Street and building" />
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="City">
+                <TextInput value={newBranchCity} onChange={(event) => setNewBranchCity(event.target.value)} maxLength={80} placeholder="Calabar" />
+              </Field>
+              <Field label="State">
+                <TextInput value={newBranchState} onChange={(event) => setNewBranchState(event.target.value)} maxLength={80} placeholder="Cross River" />
+              </Field>
+            </div>
+            <Field label="Branch phone">
+              <TextInput value={newBranchPhone} onChange={(event) => setNewBranchPhone(event.target.value)} maxLength={32} placeholder="+234…" />
+            </Field>
+          </div>
+        </Modal>
 
         {printPayload && <PrintSheet payload={printPayload} />}
 
