@@ -1,4 +1,6 @@
 import {
+  bigint,
+  bigserial,
   boolean,
   integer,
   jsonb,
@@ -27,6 +29,107 @@ import type {
   Station,
   TicketStatus,
 } from '@/lib/pos/types'
+
+
+export const posRestaurants = pgTable('pos_restaurants', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  ownerUserId: text('owner_user_id'),
+  plan: text('plan').notNull().default('starter'),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const posBranches = pgTable('pos_branches', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  branchCode: text('branch_code').notNull(),
+  address: text('address').notNull().default(''),
+  city: text('city').notNull().default(''),
+  state: text('state').notNull().default(''),
+  phone: text('phone').notNull().default(''),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const posRestaurantMemberships = pgTable('pos_restaurant_memberships', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  userId: text('user_id').notNull(),
+  role: text('role').notNull(),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const posBranchMemberships = pgTable('pos_branch_memberships', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
+  userId: text('user_id').notNull(),
+  canManageStaff: boolean('can_manage_staff').notNull().default(false),
+  canManageMenu: boolean('can_manage_menu').notNull().default(false),
+  canManageReports: boolean('can_manage_reports').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const posBranchSettings = pgTable('pos_branch_settings', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
+  data: jsonb('data').$type<PosSettings>().notNull().default({} as PosSettings),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const posOrderPayments = pgTable('pos_order_payments', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
+  orderId: integer('order_id').notNull(),
+  method: text('method').notNull(),
+  amountNaira: integer('amount_naira').notNull(),
+  status: text('status').notNull().default('captured'),
+  reference: text('reference'),
+  idempotencyKey: text('idempotency_key').notNull(),
+  recordedByUserId: text('recorded_by_user_id'),
+  recordedByName: text('recorded_by_name').notNull().default(''),
+  source: text('source').notNull().default('pos'),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const posCashSessions = pgTable('pos_cash_sessions', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
+  staffUserId: text('staff_user_id').notNull(),
+  openedByUserId: text('opened_by_user_id').notNull(),
+  closedByUserId: text('closed_by_user_id'),
+  openingFloatNaira: integer('opening_float_naira').notNull().default(0),
+  expectedCashNaira: integer('expected_cash_naira').notNull().default(0),
+  countedCashNaira: integer('counted_cash_naira'),
+  varianceNaira: integer('variance_naira'),
+  status: text('status').notNull().default('open'),
+  openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  notes: text('notes').notNull().default(''),
+})
+
+export const posAuditLog = pgTable('pos_audit_log', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
+  actorUserId: text('actor_user_id'),
+  actorName: text('actor_name').notNull().default(''),
+  action: text('action').notNull(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id'),
+  metadata: jsonb('metadata').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
 
 export const posSettings = pgTable('pos_settings', {
   id: integer('id').primaryKey(),
