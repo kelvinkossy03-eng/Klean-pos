@@ -344,16 +344,22 @@ export function TerminalView() {
 
       <div className="grid grid-cols-2 gap-2">
         {orderType === 'dine_in' ? (
-          <Field label="Table">
-            <SelectInput value={tableId ?? ''} onChange={(event) => setTableId(event.target.value ? Number(event.target.value) : null)}>
-              <option value="">Select table</option>
-              {tables.map((table) => (
-                <option key={table.id} value={table.id}>
-                  {table.label} · {table.zone}
-                </option>
-              ))}
-            </SelectInput>
-          </Field>
+          settings.service.requireTable ? (
+            <Field label="Table">
+              <SelectInput value={tableId ?? ''} onChange={(event) => setTableId(event.target.value ? Number(event.target.value) : null)}>
+                <option value="">Select table</option>
+                {tables.map((table) => (
+                  <option key={table.id} value={table.id}>
+                    {table.label} · {table.zone}
+                  </option>
+                ))}
+              </SelectInput>
+            </Field>
+          ) : (
+            <Field label="Guest name (optional)">
+              <TextInput value={guestName} onChange={(event) => setGuestName(event.target.value)} maxLength={80} placeholder="Walk-in guest" />
+            </Field>
+          )
         ) : (
           <Field label="Guest name">
             <TextInput value={guestName} onChange={(event) => setGuestName(event.target.value)} maxLength={80} placeholder="Walk-in guest" />
