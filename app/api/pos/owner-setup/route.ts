@@ -4,6 +4,7 @@ import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
+import { DEFAULT_POS_SETTINGS } from '@/lib/pos/types'
 
 function makeSlug(value: string): string {
   return value
@@ -48,17 +49,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'This account is already connected to a restaurant. Open your existing dashboard instead.' }, { status: 409 })
     }
 
-    const settingsResult = await client.query<{ data: Record<string, unknown> }>(
-      'SELECT data FROM pos_settings WHERE id = 1 LIMIT 1',
-    )
-    const previousSettings = settingsResult.rows[0]?.data ?? {}
-    const previousRestaurant = (previousSettings.restaurant && typeof previousSettings.restaurant === 'object')
-      ? previousSettings.restaurant as Record<string, unknown>
-      : {}
     const branchSettings = {
-      ...previousSettings,
+      ...DEFAULT_POS_SETTINGS,
       restaurant: {
-        ...previousRestaurant,
+        ...DEFAULT_POS_SETTINGS.restaurant,
         name: restaurantName,
         branch: branchName,
         phone,
