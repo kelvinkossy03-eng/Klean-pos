@@ -135,14 +135,14 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   catalogRef.current = catalog
 
   useEffect(() => {
-    setCachedCatalog(loadCatalogSnapshot())
-  }, [])
+    setCachedCatalog(loadCatalogSnapshot(session.branchId))
+  }, [session.branchId])
 
   useEffect(() => {
     if (!data?.catalog) return
     setCachedCatalog(data.catalog)
-    saveCatalogSnapshot(data.catalog)
-  }, [data?.catalog])
+    saveCatalogSnapshot(data.catalog, session.branchId)
+  }, [data?.catalog, session.branchId])
 
   const autoLockMinutes = catalog?.settings.devices.autoLockMinutes ?? 0
   useEffect(() => {
@@ -240,7 +240,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
 
   const syncQueue = useCallback(async () => {
     if (syncingRef.current) return
-    const pending = loadQueue()
+    const pending = loadQueue(session.branchId)
     if (pending.length === 0) return
     syncingRef.current = true
     setSyncing(true)
@@ -252,7 +252,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       }>('/api/pos/orders', 'POST', { orders: pending.map((entry) => entry.input) })
       const failedIds = new Set(result.failed.map((failure) => failure.clientId))
       const remaining = pending.filter((entry) => failedIds.has(entry.input.clientId))
-      saveQueue(remaining)
+      saveQueue(remaining, session.branchId)
       setQueue(remaining)
       const synced = pending.length - remaining.length
       if (synced > 0) {
@@ -268,11 +268,11 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       syncingRef.current = false
       setSyncing(false)
     }
-  }, [mutate, notify])
+  }, [mutate, notify, session.branchId])
 
   useEffect(() => {
     setOnline(typeof navigator === 'undefined' ? true : navigator.onLine)
-    setQueue(loadQueue())
+    setQueue(loadQueue(session.branchId))
     const handleOnline = () => {
       setOnline(true)
       void syncQueue()
@@ -284,7 +284,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [syncQueue])
+  }, [session.branchId, syncQueue])
 
   useEffect(() => {
     if (online && queue.length > 0) void syncQueue()
@@ -293,10 +293,10 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   useEffect(() => {
     const intervalSeconds = catalog?.settings.offline.syncIntervalSeconds ?? 15
     const timer = window.setInterval(() => {
-      if (online && loadQueue().length > 0) void syncQueue()
+      if (online && loadQueue(session.branchId).length > 0) void syncQueue()
     }, Math.max(5, intervalSeconds) * 1000)
     return () => window.clearInterval(timer)
-  }, [catalog?.settings.offline.syncIntervalSeconds, online, syncQueue])
+  }, [catalog?.settings.offline.syncIntervalSeconds, online, session.branchId, syncQueue])
 
   const submitOrder = useCallback(
     async (draft: OrderDraft): Promise<SubmitOrderResult> => {
@@ -367,7 +367,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       if (draft.discountPercent > 0 && !currentCatalog.settings.offline.allowOfflineDiscounts) {
         return { ok: false, error: 'Discounts are switched off while offline. Remove the discount or reconnect.' }
       }
-      const pendingCount = loadQueue().length
+      const pendingCount = loadQueue(session.branchId).length
       const maxQueued = Math.max(1, currentCatalog.settings.offline.maxQueuedOrders)
       if (pendingCount >= maxQueued) {
         return {
@@ -389,12 +389,12 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       }
       setQueue((current) => {
         const next = [...current, queued]
-        saveQueue(next)
+        saveQueue(next, session.branchId)
         return next
       })
       return { ok: true, queued: true, orderNumber }
     },
-    [mutate, online, session.pairedDevice?.id],
+    [mutate, online, session.branchId, session.pairedDevice?.id],
   )
 
   const allowedViews = ROLE_NAV[role]
