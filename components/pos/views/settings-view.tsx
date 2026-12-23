@@ -96,6 +96,79 @@ export function SettingsView() {
 
       <Card>
         <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-semibold tracking-tight">How this restaurant operates</h2>
+          <SaveButton section="operation" />
+        </div>
+        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+          Choose the workflow that matches the restaurant. These choices are branch-specific and can be changed as the business grows.
+        </p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <Field label="Order-taking devices">
+            <SelectInput value={draft.operation.orderEntry} onChange={(event) => patchSection('operation', { orderEntry: event.target.value as PosSettings['operation']['orderEntry'] })}>
+              <option value="shared_terminal">One shared terminal</option>
+              <option value="individual_devices">Each waiter uses a device</option>
+              <option value="hybrid">Shared terminal + personal devices</option>
+            </SelectInput>
+          </Field>
+          <Field label="Staff identification">
+            <SelectInput
+              value={draft.operation.staffIdentification}
+              onChange={(event) => {
+                const value = event.target.value as PosSettings['operation']['staffIdentification']
+                patchSection('operation', { staffIdentification: value })
+                if (value !== 'account') patchSection('devices', { terminalAuth: value })
+              }}
+            >
+              <option value="pin">PIN</option>
+              <option value="nfc">NFC card</option>
+              <option value="pin_or_nfc">PIN or NFC card</option>
+              <option value="account">Individual account sign-in</option>
+            </SelectInput>
+          </Field>
+          <Field label="Who collects customer payments">
+            <SelectInput value={draft.operation.paymentCollection} onChange={(event) => patchSection('operation', { paymentCollection: event.target.value as PosSettings['operation']['paymentCollection'] })}>
+              <option value="waiter">Waiters collect payments</option>
+              <option value="cashier">Cashier collects payments</option>
+              <option value="mixed">Waiters or cashier</option>
+            </SelectInput>
+          </Field>
+          <Field label="Kitchen receiving method">
+            <SelectInput
+              value={draft.operation.kitchenMode}
+              onChange={(event) => {
+                const value = event.target.value as PosSettings['operation']['kitchenMode']
+                patchSection('operation', { kitchenMode: value })
+                patchStation('kitchen', { mode: value === 'display' ? 'kds' : value })
+              }}
+            >
+              <option value="printer">Thermal printer only</option>
+              <option value="display">Kitchen display only</option>
+              <option value="both">Display and printer</option>
+            </SelectInput>
+          </Field>
+          <Field label="Table workflow">
+            <SelectInput
+              value={draft.operation.tableMode}
+              onChange={(event) => {
+                const value = event.target.value as PosSettings['operation']['tableMode']
+                patchSection('operation', { tableMode: value })
+                patchSection('service', { requireTable: value === 'required' })
+              }}
+            >
+              <option value="required">Every dine-in order needs a table</option>
+              <option value="optional">Table is optional</option>
+              <option value="disabled">No table selection</option>
+            </SelectInput>
+          </Field>
+        </div>
+        <div className="mt-3 rounded-xl border border-border bg-background/40 px-4 py-1">
+          <Toggle label="Enable plate-based orders" description="Split one parent order into separately numbered guest plates." checked={draft.operation.platesEnabled} onChange={(value) => patchSection('operation', { platesEnabled: value })} />
+          <Toggle label="Enable cashier role" description="Turn this off for restaurants where waiters collect payments and management reconciles their collections." checked={draft.operation.cashierEnabled} onChange={(value) => patchSection('operation', { cashierEnabled: value })} />
+        </div>
+      </Card>
+
+      <Card>
+        <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-semibold tracking-tight">Restaurant</h2>
           <SaveButton section="restaurant" />
         </div>
@@ -229,7 +302,8 @@ export function SettingsView() {
                   <Field label="Mode">
                     <SelectInput value={config.mode} onChange={(event) => patchStation(station, { mode: event.target.value as StationConfig['mode'] })}>
                       <option value="kds">Display board (KDS)</option>
-                      <option value="printer">Thermal printer</option>
+                      <option value="printer">Thermal printer only</option>
+                      <option value="both">Display + thermal printer</option>
                     </SelectInput>
                   </Field>
                   <Field label="Printer name">
