@@ -201,7 +201,7 @@ export function StationView() {
 
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Pill tone={stationConfig.mode === 'kds' ? 'primary' : 'accent'}>
-          {stationConfig.mode === 'kds' ? 'KDS display' : 'Thermal printer'}
+          {stationConfig.mode === 'kds' ? 'KDS display' : stationConfig.mode === 'both' ? 'Display + printer' : 'Thermal printer'}
         </Pill>
         <Pill tone={stationConfig.enabled ? 'neutral' : 'danger'}>{stationConfig.enabled ? 'Station enabled' : 'Station disabled'}</Pill>
         <span className="text-muted-foreground">
