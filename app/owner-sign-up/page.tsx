@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { ArrowLeft, Store } from 'lucide-react'
-import { posPool } from '@/lib/pos/db'
 import { getPosSession } from '@/lib/pos/session'
 import { OwnerSignUpForm } from '@/components/auth/owner-sign-up-form'
 
@@ -14,9 +13,6 @@ export default async function OwnerSignUpPage() {
   const session = await getPosSession(null)
   if (session.state === 'active') redirect('/dashboard')
   if (session.state === 'inactive') redirect('/pending')
-
-  const result = await posPool.query<{ count: number }>('SELECT count(*)::int AS count FROM staff_profiles')
-  if ((result.rows[0]?.count ?? 0) > 0) redirect('/sign-in?ownerSetup=closed')
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-background text-foreground">
