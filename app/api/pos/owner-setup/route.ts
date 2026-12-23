@@ -22,10 +22,10 @@ export async function POST(request: Request) {
     if (restaurantName.length < 2) throw new BadRequestError('Enter a valid restaurant name.')
 
     const count = await posPool.query<{ count: number }>(
-      "SELECT count(*)::int AS count FROM staff_profiles WHERE role = 'admin' AND status = 'active'",
+      "SELECT count(*)::int AS count FROM staff_profiles",
     )
     if ((count.rows[0]?.count ?? 0) !== 1) {
-      return NextResponse.json({ error: 'Restaurant owner setup is already complete.' }, { status: 409 })
+      return NextResponse.json({ error: 'Initial restaurant setup is only available to the first account.' }, { status: 409 })
     }
 
     await updatePosSettings({
