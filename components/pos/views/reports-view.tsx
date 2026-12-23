@@ -3,6 +3,7 @@
 import useSWR from 'swr'
 import { ChartColumn } from 'lucide-react'
 import { usePos } from '@/components/pos/app-context'
+import { CashReconciliationPanel } from '@/components/pos/views/cash-reconciliation-panel'
 import { Card, EmptyState, SectionHeading, Spinner } from '@/components/pos/ui'
 import type { ReportSummary } from '@/lib/pos/admin'
 import { formatNaira } from '@/lib/pos/format'
@@ -185,6 +186,7 @@ export function ReportsView() {
           </div>
         </>
       )}
+      <CashReconciliationPanel />
     </div>
   )
 }
