@@ -86,6 +86,8 @@ export function TerminalView() {
   }, [terminalTableId])
 
   const settings = catalog?.settings
+  const tableMode = settings?.operation.tableMode ?? 'optional'
+  const tableRequired = tableMode === 'required' || (tableMode !== 'disabled' && Boolean(settings?.service.requireTable))
   const enabledOrderTypes = useMemo(() => {
     if (!settings) return ['dine_in'] as OrderType[]
     const types: OrderType[] = []
@@ -157,7 +159,7 @@ export function TerminalView() {
         optionIds: [],
         optionNames: [],
         notes: '',
-        plateNumber: activePlate,
+        plateNumber: settings?.operation.platesEnabled ? activePlate : 1,
       })
       return
     }
@@ -219,7 +221,7 @@ export function TerminalView() {
   function validateDraft(): string | null {
     if (cart.length === 0) return 'Add at least one item first.'
     if (!settings) return 'Menu is still loading.'
-    if (orderType === 'dine_in' && settings.service.requireTable && !tableId) return 'Pick a table for this dine-in order.'
+    if (orderType === 'dine_in' && tableRequired && !tableId) return 'Pick a table for this dine-in order.'
     if (orderType !== 'dine_in' && settings.service.requireGuestNameForTakeaway && !guestName.trim()) {
       return orderType === 'delivery' ? 'Enter the guest name for delivery.' : 'Enter the guest name for takeaway.'
     }
@@ -300,7 +302,19 @@ export function TerminalView() {
     }
   }
 
+  const canCollectPayment =
+    isManagement ||
+    settings.operation.paymentCollection === 'mixed' ||
+    (settings.operation.paymentCollection === 'waiter' && actualRole === 'waiter') ||
+    (settings.operation.paymentCollection === 'cashier' && actualRole === 'cashier')
+
   function openPayment() {
+    if (!canCollectPayment) {
+      notify(settings.operation.paymentCollection === 'cashier'
+        ? 'This restaurant requires the cashier to collect payment.'
+        : 'This restaurant assigns payment collection to waiters.', 'error')
+      return
+    }
     const problem = validateDraft()
     if (problem) {
       notify(problem, 'error')
@@ -343,23 +357,21 @@ export function TerminalView() {
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        {orderType === 'dine_in' ? (
-          settings.service.requireTable ? (
-            <Field label="Table">
-              <SelectInput value={tableId ?? ''} onChange={(event) => setTableId(event.target.value ? Number(event.target.value) : null)}>
-                <option value="">Select table</option>
-                {tables.map((table) => (
-                  <option key={table.id} value={table.id}>
-                    {table.label} · {table.zone}
-                  </option>
-                ))}
-              </SelectInput>
-            </Field>
-          ) : (
-            <Field label="Guest name (optional)">
-              <TextInput value={guestName} onChange={(event) => setGuestName(event.target.value)} maxLength={80} placeholder="Walk-in guest" />
-            </Field>
-          )
+        {orderType === 'dine_in' && tableMode !== 'disabled' ? (
+          <Field label={tableRequired ? 'Table' : 'Table (optional)'}>
+            <SelectInput value={tableId ?? ''} onChange={(event) => setTableId(event.target.value ? Number(event.target.value) : null)}>
+              <option value="">{tableRequired ? 'Select table' : 'No table / walk-in'}</option>
+              {tables.map((table) => (
+                <option key={table.id} value={table.id}>
+                  {table.label} · {table.zone}
+                </option>
+              ))}
+            </SelectInput>
+          </Field>
+        ) : orderType === 'dine_in' ? (
+          <Field label="Guest name (optional)">
+            <TextInput value={guestName} onChange={(event) => setGuestName(event.target.value)} maxLength={80} placeholder="Walk-in guest" />
+          </Field>
         ) : (
           <Field label="Guest name">
             <TextInput value={guestName} onChange={(event) => setGuestName(event.target.value)} maxLength={80} placeholder="Walk-in guest" />
@@ -389,7 +401,7 @@ export function TerminalView() {
         </Field>
       </div>
 
-      {orderType === 'dine_in' && (
+      {orderType === 'dine_in' && settings.operation.platesEnabled && (
         <div className="rounded-xl border border-border p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div>
@@ -424,12 +436,12 @@ export function TerminalView() {
         </div>
       ) : (
         <ul className="divide-y divide-border">
-          {cart.filter((line) => orderType !== 'dine_in' || line.plateNumber === activePlate).map((line) => (
+          {cart.filter((line) => orderType !== 'dine_in' || !settings.operation.platesEnabled || line.plateNumber === activePlate).map((line) => (
             <li key={line.key} className="py-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold">{line.name}</p>
-                  {orderType === 'dine_in' && <p className="text-[11px] font-semibold text-primary">Plate {line.plateNumber}</p>}
+                  {orderType === 'dine_in' && settings.operation.platesEnabled && <p className="text-[11px] font-semibold text-primary">Plate {line.plateNumber}</p>}
                   {line.optionNames.length > 0 && (
                     <p className="text-xs text-muted-foreground">+ {line.optionNames.join(', ')}</p>
                   )}
@@ -546,10 +558,12 @@ export function TerminalView() {
         </dl>
 
         <div className="grid gap-2">
-          <Button size="lg" onClick={openPayment} disabled={cart.length === 0 || submitting}>
-            <CreditCard className="size-4" aria-hidden="true" />
-            Charge {cart.length > 0 ? formatNaira(totalNaira) : ''}
-          </Button>
+          {canCollectPayment && (
+            <Button size="lg" onClick={openPayment} disabled={cart.length === 0 || submitting}>
+              <CreditCard className="size-4" aria-hidden="true" />
+              Charge {cart.length > 0 ? formatNaira(totalNaira) : ''}
+            </Button>
+          )}
           {((settings.payments.allowPayLater && !settings.service.requirePaymentBeforeFire) || isManagement) && (
             <Button size="lg" variant="outline" onClick={() => void fireOrder(null)} disabled={cart.length === 0 || submitting}>
               {submitting ? 'Sending…' : 'Fire order · pay later'}
