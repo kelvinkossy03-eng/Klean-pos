@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { authClient } from '@/lib/auth-client'
 import { ROLE_LABELS, type StaffRole } from '@/lib/pos/types'
@@ -11,9 +11,11 @@ const SIGN_UP_ROLES: StaffRole[] = ['waiter', 'cashier', 'kitchen', 'bar']
 
 export function SignUpForm({ roles, requireApproval }: { roles: StaffRole[]; requireApproval: boolean }) {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [inviteCode, setInviteCode] = useState(() => searchParams.get('invite')?.trim().toUpperCase() ?? '')
   const [role, setRole] = useState<StaffRole>(roles[0] ?? 'waiter')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -31,6 +33,10 @@ export function SignUpForm({ roles, requireApproval }: { roles: StaffRole[]; req
     }
     if (password.length < 8) {
       setError('Use at least 8 characters for your password.')
+      return
+    }
+    if (!/^[A-Fa-f0-9]{12}$/.test(inviteCode.trim())) {
+      setError('Enter the 12-character staff invitation code supplied by your restaurant manager.')
       return
     }
 
@@ -51,10 +57,10 @@ export function SignUpForm({ roles, requireApproval }: { roles: StaffRole[]; req
         return
       }
 
-      const claim = await fetch('/api/pos/me', {
-        method: 'POST',
+      const claim = await fetch('/api/pos/staff-invites', {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'claim', phone, requestedRole: role }),
+        body: JSON.stringify({ action: 'claim', inviteCode, phone, requestedRole: role }),
       })
       const claimData = (await claim.json().catch(() => ({}))) as { error?: string; state?: string }
       if (!claim.ok) {
@@ -78,7 +84,7 @@ export function SignUpForm({ roles, requireApproval }: { roles: StaffRole[]; req
         Request a staff account
       </h1>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-        Create your login and tell us which job you are applying for.
+        Create your login with the branch invitation code supplied by your restaurant manager.
         {requireApproval
           ? ' A manager approves the request and confirms your role before you can open the dashboard.'
           : ' Your dashboard opens straight away.'}
@@ -100,6 +106,25 @@ export function SignUpForm({ roles, requireApproval }: { roles: StaffRole[]; req
             placeholder="Tola Balogun"
             className="focus-frame mt-1.5 h-12 w-full rounded-xl border border-border bg-card px-3.5 text-base outline-none placeholder:text-muted-foreground/70"
           />
+        </div>
+
+        <div>
+          <label htmlFor="signup-invite" className="text-sm font-medium">
+            Restaurant invitation code
+          </label>
+          <input
+            id="signup-invite"
+            name="inviteCode"
+            value={inviteCode}
+            onChange={(event) => setInviteCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 12))}
+            autoComplete="off"
+            maxLength={12}
+            minLength={12}
+            required
+            placeholder="12-character code"
+            className="focus-frame mt-1.5 h-12 w-full rounded-xl border border-border bg-card px-3.5 font-mono text-base uppercase tracking-[0.18em] outline-none placeholder:text-muted-foreground/70"
+          />
+          <p className="mt-1.5 text-xs text-muted-foreground">The code connects your staff account to the correct restaurant and branch.</p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
