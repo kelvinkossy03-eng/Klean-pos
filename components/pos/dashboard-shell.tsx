@@ -74,7 +74,7 @@ const ROLE_NAV: Record<StaffRole, ViewId[]> = {
   director: ['overview', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
   manager: ['overview', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
   waiter: ['terminal', 'floor', 'orders'],
-  cashier: ['terminal', 'floor', 'orders'],
+  cashier: ['orders', 'terminal'],
   kitchen: ['station'],
   bar: ['station'],
 }
@@ -82,6 +82,7 @@ const ROLE_NAV: Record<StaffRole, ViewId[]> = {
 function defaultView(role: StaffRole): ViewId {
   if (MANAGEMENT.includes(role)) return 'overview'
   if (role === 'kitchen' || role === 'bar') return 'station'
+  if (role === 'cashier') return 'orders'
   return 'terminal'
 }
 
@@ -416,6 +417,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const extraViews = allowedViews.slice(4)
   const stationLabel = role === 'kitchen' ? 'Kitchen pass' : role === 'bar' ? 'Bar pass' : 'Pass'
   const waiterWorkspace = role === 'waiter'
+  const cashierWorkspace = role === 'cashier'
 
   function navLabel(id: ViewId): string {
     return id === 'station' ? stationLabel : NAV_META[id].label
@@ -559,6 +561,13 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
           </header>
 
           <main className="mx-auto max-w-7xl px-4 pt-5 pb-28 sm:px-6 lg:pb-10">
+            {cashierWorkspace && (
+              <div className="mb-5 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+                <p className="text-[0.65rem] font-bold tracking-[0.16em] text-primary uppercase">Cashier desk</p>
+                <p className="mt-1 text-sm font-semibold">Payments · Bills · Order settlement</p>
+                <p className="mt-1 text-xs text-muted-foreground">Review incoming orders, collect or confirm payments, issue receipts and track unpaid bills. Floor and table service controls are reserved for waiters.</p>
+              </div>
+            )}
             {waiterWorkspace && (
               <div className="mb-5 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
                 <p className="text-[0.65rem] font-bold tracking-[0.16em] text-primary uppercase">Floor service workspace</p>
