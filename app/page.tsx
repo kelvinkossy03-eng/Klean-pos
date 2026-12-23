@@ -114,10 +114,10 @@ export default async function LandingPage() {
               Sign in
             </Link>
             <Link
-              href="/sign-up"
+              href="/owner-sign-up"
               className="hidden h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground transition-[filter] hover:brightness-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none sm:inline-flex"
             >
-              Staff sign up
+              Restaurant owner sign up
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
@@ -157,7 +157,7 @@ export default async function LandingPage() {
                   href="/sign-up"
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-border bg-card/60 px-6 text-sm font-semibold transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  Create a staff account
+                  Register your restaurant
                 </Link>
               </div>
               <dl className="mt-9 grid max-w-lg grid-cols-3 gap-3 text-sm">
