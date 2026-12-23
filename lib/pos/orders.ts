@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { posPool } from '@/lib/pos/db'
 import { BadRequestError } from '@/lib/pos/http'
@@ -725,13 +724,15 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     if (paymentStatus === 'paid' && paymentMethod) {
       await client.query(
         `INSERT INTO pos_order_payments
-         (order_id, method, amount_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
-         VALUES ($1,$2,$3,'captured',$4,$5,$6,$7,$8,$9)
+         (order_id, method, amount_naira, tendered_naira, change_given_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
+         VALUES ($1,$2,$3,$4,$5,'captured',$6,$7,$8,$9,$10,$11)
          ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
         [
           orderRow.id,
           paymentMethod,
           total,
+          amountPaid,
+          change,
           `order-${input.clientId}`,
           actor.userId,
           actor.name,
@@ -949,13 +950,15 @@ export async function payOrder(
   )
   await posPool.query(
     `INSERT INTO pos_order_payments
-     (order_id, method, amount_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
-     VALUES ($1,$2,$3,'captured',$4,$5,$6,'pos',$7,$8)
+     (order_id, method, amount_naira, tendered_naira, change_given_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
+     VALUES ($1,$2,$3,$4,$5,'captured',$6,$7,$8,'pos',$9,$10)
      ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
     [
       orderId,
       method,
       order.total_naira,
+      amountPaid,
+      change,
       `order-payment-${orderId}`,
       actor.userId,
       actor.name,
@@ -1003,6 +1006,12 @@ export async function cancelOrder(orderId: number, reason: string, actor: Actor)
     [paymentStatus, now, orderId],
   )
   await posPool.query("UPDATE pos_order_tickets SET status = 'cancelled' WHERE order_id = $1", [orderId])
+  if (order.payment_status === 'paid') {
+    await posPool.query(
+      "UPDATE pos_order_payments SET status = 'refunded' WHERE order_id = $1 AND status = 'captured'",
+      [orderId],
+    )
+  }
   await posPool.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)', [
     orderId,
     'cancelled',
