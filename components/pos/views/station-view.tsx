@@ -129,7 +129,7 @@ export function StationView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queuedKey, stationConfig?.kdsSound])
 
-  const shouldAutoPrint = Boolean(stationConfig && (stationConfig.mode === 'printer' || stationConfig.autoPrint))
+  const shouldAutoPrint = Boolean(stationConfig && (stationConfig.mode === 'printer' || stationConfig.mode === 'both' || stationConfig.autoPrint))
 
   useEffect(() => {
     if (!shouldAutoPrint) return
