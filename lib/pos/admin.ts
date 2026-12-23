@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { hashPassword } from 'better-auth/crypto'
 import { BadRequestError } from '@/lib/pos/http'
 import { posPool } from '@/lib/pos/db'
+import { pool } from '@/lib/db'
 import { listOrders } from '@/lib/pos/orders'
 import { getPosSettings } from '@/lib/pos/settings'
 import { hashPin, isValidPin } from '@/lib/pos/pin'
@@ -624,6 +625,86 @@ export async function getTodayReport(): Promise<ReportSummary> {
     staffSales: staff.rows.map((row) => ({ staffName: row.staff_name, orders: row.orders, totalNaira: row.total })),
     hourly: hourly.rows.map((row) => ({ hour: row.hour, orders: row.orders, totalNaira: row.total })),
   }
+}
+
+
+export interface ConsolidatedBranchReport {
+  branchId: number
+  branchName: string
+  orderCount: number
+  paidCount: number
+  revenueNaira: number
+  unpaidNaira: number
+  openOrders: number
+}
+
+export interface ConsolidatedRestaurantReport {
+  branchCount: number
+  orderCount: number
+  paidCount: number
+  revenueNaira: number
+  unpaidNaira: number
+  openOrders: number
+  branches: ConsolidatedBranchReport[]
+}
+
+/**
+ * Owner/director-only consolidated figures across all branches in one tenant.
+ * The restaurant ID must come from the authenticated staff session, never
+ * from request input. Keep every raw owner-pool query constrained to it.
+ */
+export async function getRestaurantTodayReport(restaurantId: number): Promise<ConsolidatedRestaurantReport> {
+  const result = await pool.query<{
+    branch_id: string
+    branch_name: string
+    orders: number
+    paid: number
+    revenue: number
+    unpaid: number
+    open: number
+  }>(
+    `SELECT b.id::text AS branch_id, b.name AS branch_name,
+            count(o.id) FILTER (WHERE o.status <> 'cancelled')::int AS orders,
+            count(o.id) FILTER (WHERE o.status <> 'cancelled' AND o.payment_status='paid')::int AS paid,
+            COALESCE(sum(o.total_naira) FILTER (WHERE o.status <> 'cancelled' AND o.payment_status='paid'),0)::int AS revenue,
+            COALESCE(sum(o.total_naira) FILTER (WHERE o.status <> 'cancelled' AND o.payment_status='unpaid'),0)::int AS unpaid,
+            count(o.id) FILTER (WHERE o.status NOT IN ('completed','cancelled'))::int AS open
+       FROM pos_branches b
+       LEFT JOIN pos_orders o
+         ON o.branch_id=b.id
+        AND o.restaurant_id=b.restaurant_id
+        AND o.created_at >= date_trunc('day', now())
+      WHERE b.restaurant_id=$1 AND b.status='active'
+      GROUP BY b.id,b.name
+      ORDER BY b.name`,
+    [restaurantId],
+  )
+  const branches = result.rows.map((row) => ({
+    branchId: Number(row.branch_id),
+    branchName: row.branch_name,
+    orderCount: Number(row.orders),
+    paidCount: Number(row.paid),
+    revenueNaira: Number(row.revenue),
+    unpaidNaira: Number(row.unpaid),
+    openOrders: Number(row.open),
+  }))
+  return branches.reduce<ConsolidatedRestaurantReport>((summary, branch) => ({
+    branchCount: summary.branchCount + 1,
+    orderCount: summary.orderCount + branch.orderCount,
+    paidCount: summary.paidCount + branch.paidCount,
+    revenueNaira: summary.revenueNaira + branch.revenueNaira,
+    unpaidNaira: summary.unpaidNaira + branch.unpaidNaira,
+    openOrders: summary.openOrders + branch.openOrders,
+    branches: [...summary.branches, branch],
+  }), {
+    branchCount: 0,
+    orderCount: 0,
+    paidCount: 0,
+    revenueNaira: 0,
+    unpaidNaira: 0,
+    openOrders: 0,
+    branches: [],
+  })
 }
 
 export { MANAGEMENT_ROLES }
