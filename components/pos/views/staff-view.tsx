@@ -538,7 +538,7 @@ export function StaffView() {
               </Button>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <Field label="NFC card UID" className="flex-1">
+              <Field label="NFC card UID" className="flex-1" hint="Tap the card on a compatible USB/PCSC reader or use your reader utility to copy its actual UID. Enter the UID exactly; this field does not scan cards by itself.">
                 <TextInput
                   value={myNfc}
                   onChange={(event) => setMyNfc(event.target.value.toUpperCase())}
