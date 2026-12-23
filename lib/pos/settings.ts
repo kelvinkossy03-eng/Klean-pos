@@ -1,5 +1,4 @@
-import { eq } from 'drizzle-orm'
-import { posDb, posSettings } from '@/lib/pos/db'
+import { posPool } from '@/lib/pos/db'
 import { DEFAULT_POS_SETTINGS, type PosSettings } from '@/lib/pos/types'
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? DeepPartial<T[K]> : T[K] }
@@ -19,24 +18,38 @@ function mergeDeep<T>(base: T, patch: unknown): T {
   return result as T
 }
 
+async function getActiveBranchId(): Promise<number | null> {
+  const result = await posPool.query<{ branch_id: number | null }>(
+    `SELECT NULLIF(current_setting('app.branch_id', true), '')::bigint AS branch_id`,
+  )
+  const id = result.rows[0]?.branch_id
+  return id == null ? null : Number(id)
+}
+
 export async function getPosSettings(): Promise<PosSettings> {
   try {
-    const [row] = await posDb.select().from(posSettings).where(eq(posSettings.id, 1)).limit(1)
-    if (!row) return DEFAULT_POS_SETTINGS
-    return mergeDeep(DEFAULT_POS_SETTINGS, row.data)
+    const result = await posPool.query<{ data: unknown }>(
+      'SELECT data FROM pos_branch_settings WHERE branch_id = NULLIF(current_setting(\'app.branch_id\', true), \'\')::bigint LIMIT 1',
+    )
+    if (!result.rows[0]) return DEFAULT_POS_SETTINGS
+    return mergeDeep(DEFAULT_POS_SETTINGS, result.rows[0].data)
   } catch (error) {
-    console.error('[pos] Failed to load settings:', error)
+    console.error('[pos] Failed to load branch settings:', error)
     return DEFAULT_POS_SETTINGS
   }
 }
 
 export async function updatePosSettings(patch: DeepPartial<PosSettings>): Promise<PosSettings> {
+  const branchId = await getActiveBranchId()
+  if (!branchId) throw new Error('An active restaurant branch is required to update settings.')
   const current = await getPosSettings()
   const next = mergeDeep(current, patch)
-  await posDb
-    .insert(posSettings)
-    .values({ id: 1, data: next, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: posSettings.id, set: { data: next, updatedAt: new Date() } })
+  await posPool.query(
+    `INSERT INTO pos_branch_settings (branch_id, data, updated_at)
+     VALUES ($1, $2::jsonb, now())
+     ON CONFLICT (branch_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+    [branchId, JSON.stringify(next)],
+  )
   return next
 }
 
