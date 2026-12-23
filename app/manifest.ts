@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Idera POS — restaurant & bar',
-    short_name: 'Idera POS',
+    name: 'Klean POS — restaurant & bar',
+    short_name: 'Klean POS',
     description:
       'Offline-first point of sale, waiter terminal and kitchen display for Nigerian restaurants and bars.',
     start_url: '/dashboard',
