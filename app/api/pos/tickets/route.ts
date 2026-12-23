@@ -29,10 +29,6 @@ export async function PATCH(request: Request) {
     const action = typeof body.action === 'string' ? (body.action as TicketAction) : null
     if (!Number.isInteger(ticketId) || ticketId <= 0) throw new BadRequestError('Ticket not found.')
     if (!action || !ACTIONS.includes(action)) throw new BadRequestError('Unknown ticket action.')
-    const settings = await getPosSettings()
-    if (action !== 'reprint' && settings.stations[(await import('@/lib/pos/orders')).applyTicketAction ? 'kitchen' : 'kitchen'].mode === 'printer') {
-      // Printer-only workflows are operated from printed tickets, not a display board.
-    }
     const order = await applyTicketAction(ticketId, action, {
       userId: context.user.id,
       name: context.user.name,
