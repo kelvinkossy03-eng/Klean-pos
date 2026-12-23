@@ -34,10 +34,10 @@ interface CartLine {
 
 const CART_KEY = 'idera-pos-draft-cart'
 
-function loadDraft(): CartLine[] {
+function loadDraft(branchId: number): CartLine[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.sessionStorage.getItem(CART_KEY)
+    const raw = window.sessionStorage.getItem(`${CART_KEY}:branch:${branchId}`)
     return raw ? (JSON.parse(raw) as CartLine[]) : []
   } catch {
     return []
@@ -48,7 +48,7 @@ export function TerminalView() {
   const { catalog, role, actualRole, session, submitOrder, notify, terminalTableId, online, printJob, refreshCatalog } = usePos()
   const isManagement = actualRole === 'admin' || actualRole === 'director' || actualRole === 'manager'
 
-  const [cart, setCart] = useState<CartLine[]>(() => loadDraft())
+  const [cart, setCart] = useState<CartLine[]>(() => loadDraft(session.branchId))
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
   const [orderType, setOrderType] = useState<OrderType>('dine_in')
@@ -72,11 +72,11 @@ export function TerminalView() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(CART_KEY, JSON.stringify(cart))
+      window.sessionStorage.setItem(`${CART_KEY}:branch:${session.branchId}`, JSON.stringify(cart))
     } catch {
       // Ignore storage limits; the cart still lives in state.
     }
-  }, [cart])
+  }, [cart, session.branchId])
 
   useEffect(() => {
     if (terminalTableId) {
