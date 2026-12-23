@@ -154,10 +154,13 @@ export default async function LandingPage() {
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
                 <Link
-                  href="/sign-up"
+                  href="/owner-sign-up"
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-border bg-card/60 px-6 text-sm font-semibold transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   Register your restaurant
+                </Link>
+                <Link href="/sign-up" className="text-center text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline sm:ml-1">
+                  Staff sign up
                 </Link>
               </div>
               <dl className="mt-9 grid max-w-lg grid-cols-3 gap-3 text-sm">
