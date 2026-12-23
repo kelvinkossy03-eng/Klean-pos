@@ -406,6 +406,7 @@ export interface PosOrderItem {
   lineTotalNaira: number
   prepMinutes: number
   sortOrder: number
+  plateNumber: number
 }
 
 export interface PosOrderTicket {
