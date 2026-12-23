@@ -31,7 +31,9 @@ export function saveCatalogSnapshot(catalog: PosCatalog, branchId?: number): voi
 export function loadCatalogSnapshot(branchId?: number): PosCatalog | null {
   if (typeof window === 'undefined') return null
   try {
-    const scopedKey = branchStorageKey(CATALOG_KEY, branchId)\n    migrateLegacyBranchValue(CATALOG_KEY, scopedKey, branchId)\n    const raw = window.localStorage.getItem(scopedKey)
+    const scopedKey = branchStorageKey(CATALOG_KEY, branchId)
+    migrateLegacyBranchValue(CATALOG_KEY, scopedKey, branchId)
+    const raw = window.localStorage.getItem(scopedKey)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { catalog?: PosCatalog }
     return parsed?.catalog && typeof parsed.catalog === 'object' ? parsed.catalog : null
@@ -75,7 +77,9 @@ export interface QueuedOrder {
 export function loadQueue(branchId?: number): QueuedOrder[] {
   if (typeof window === 'undefined') return []
   try {
-    const scopedKey = branchStorageKey(STORAGE_KEY, branchId)\n    migrateLegacyBranchValue(STORAGE_KEY, scopedKey, branchId)\n    const raw = window.localStorage.getItem(scopedKey)
+    const scopedKey = branchStorageKey(STORAGE_KEY, branchId)
+    migrateLegacyBranchValue(STORAGE_KEY, scopedKey, branchId)
+    const raw = window.localStorage.getItem(scopedKey)
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     return Array.isArray(parsed) ? (parsed as QueuedOrder[]) : []
@@ -87,7 +91,9 @@ export function loadQueue(branchId?: number): QueuedOrder[] {
 export function saveQueue(queue: QueuedOrder[], branchId?: number): void {
   if (typeof window === 'undefined') return
   try {
-    const scopedKey = branchStorageKey(STORAGE_KEY, branchId)\n    if (queue.length === 0) window.localStorage.removeItem(scopedKey)\n    else window.localStorage.setItem(scopedKey, JSON.stringify(queue))
+    const scopedKey = branchStorageKey(STORAGE_KEY, branchId)
+    if (queue.length === 0) window.localStorage.removeItem(scopedKey)
+    else window.localStorage.setItem(scopedKey, JSON.stringify(queue))
   } catch {
     // Storage can be full or blocked; the queue still lives in memory for this session.
   }
