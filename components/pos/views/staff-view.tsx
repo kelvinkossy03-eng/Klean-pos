@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import useSWR from 'swr'
-import { Check, Clock3, KeyRound, Nfc, Pencil, Plus, ShieldAlert, UserPlus, Users } from 'lucide-react'
+import { Check, Clock3, Copy, KeyRound, Link2, Nfc, Pencil, Plus, ShieldAlert, UserPlus, Users } from 'lucide-react'
 import { postJson, usePos } from '@/components/pos/app-context'
 import { Button, Card, EmptyState, Field, Modal, Pill, SectionHeading, SelectInput, Spinner, TextInput } from '@/components/pos/ui'
 import { ROLE_LABELS, ROLE_SHORT_LABELS, type PosStaff, type StaffRole, type StaffStatus } from '@/lib/pos/types'
@@ -17,6 +17,24 @@ async function staffFetcher(url: string): Promise<{ staff: PosStaff[] }> {
   return { staff: data.staff }
 }
 
+interface StaffInvite {
+  id: number
+  token: string
+  role: StaffRole
+  invited_email: string | null
+  expires_at: string
+  max_uses: number
+  use_count: number
+  revoked_at: string | null
+  created_at: string
+}
+
+async function inviteFetcher(url: string): Promise<{ invites: StaffInvite[] }> {
+  const response = await fetch(url, { cache: 'no-store' })
+  const data = (await response.json().catch(() => ({}))) as { invites?: StaffInvite[]; error?: string }
+  if (!response.ok || !data.invites) throw new Error(data.error ?? 'Could not load staff invitations.')
+  return { invites: data.invites }
+}
 export function StaffView() {
   const { actualRole, session, adminPost, notify } = usePos()
   const { data, mutate } = useSWR<{ staff: PosStaff[] }>('/api/pos/admin?resource=staff', staffFetcher, {
@@ -45,6 +63,14 @@ export function StaffView() {
   const [assignBranchId, setAssignBranchId] = useState('')
   const [assignUserId, setAssignUserId] = useState('')
   const [assigning, setAssigning] = useState(false)
+  const { data: inviteData, mutate: mutateInvites } = useSWR<{ invites: StaffInvite[] }>(
+    '/api/pos/staff-invites', inviteFetcher, { refreshInterval: 20000 },
+  )
+  const [inviteRole, setInviteRole] = useState<StaffRole>('waiter')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteUses, setInviteUses] = useState('1')
+  const [creatingInvite, setCreatingInvite] = useState(false)
+  const [newInvite, setNewInvite] = useState<{ code: string; url: string } | null>(null)
 
   const isManager = actualRole === 'manager'
   const assignableRoles = isManager ? ASSIGNABLE_BY_MANAGER : ALL_ROLES
@@ -171,6 +197,42 @@ export function StaffView() {
     }
   }
 
+  async function createStaffInvite() {
+    setCreatingInvite(true)
+    try {
+      const result = await postJson<{ invite: StaffInvite }>('/api/pos/staff-invites', 'POST', {
+        action: 'create', role: inviteRole, email: inviteEmail.trim(),
+        maxUses: Number(inviteUses) || 1, expiryDays: 7,
+      })
+      const url = window.location.origin + '/sign-up?invite=' + result.invite.token
+      setNewInvite({ code: result.invite.token, url })
+      notify('Staff invitation created.', 'success')
+      await mutateInvites()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not create the staff invitation.', 'error')
+    } finally {
+      setCreatingInvite(false)
+    }
+  }
+
+  async function revokeStaffInvite(id: number) {
+    try {
+      await postJson('/api/pos/staff-invites', 'POST', { action: 'revoke', id })
+      notify('Staff invitation revoked.', 'success')
+      await mutateInvites()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not revoke this invitation.', 'error')
+    }
+  }
+
+  async function copyInvite(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      notify(label + ' copied.', 'success')
+    } catch {
+      notify('Copy was blocked by this browser. Select the invitation text to copy it.', 'info')
+    }
+  }
   async function assignStaffToBranch() {
     const branchId = Number(assignBranchId)
     if (!Number.isSafeInteger(branchId) || !assignUserId) {
@@ -255,6 +317,53 @@ export function StaffView() {
           </div>
         </Card>
       )}
+
+      <Card>
+        <div className="flex items-start gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Link2 className="size-5" aria-hidden="true" /></span>
+          <div>
+            <h2 className="font-display text-lg font-semibold tracking-tight">Invite staff to this branch</h2>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">Create a branch-specific code for staff. You can limit it to an email and set how many times it can be used.</p>
+          </div>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <Field label="Staff role">
+            <SelectInput value={inviteRole} onChange={(event) => setInviteRole(event.target.value as StaffRole)}>
+              {(['waiter','cashier','kitchen','bar'] as StaffRole[]).map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+            </SelectInput>
+          </Field>
+          <Field label="Maximum uses">
+            <SelectInput value={inviteUses} onChange={(event) => setInviteUses(event.target.value)}>
+              <option value="1">One staff account</option><option value="5">Up to 5 accounts</option><option value="10">Up to 10 accounts</option><option value="25">Up to 25 accounts</option><option value="50">Up to 50 accounts</option>
+            </SelectInput>
+          </Field>
+          <Button disabled={creatingInvite} onClick={() => void createStaffInvite()}><Plus className="size-4" aria-hidden="true" />{creatingInvite ? 'Creating…' : 'Create invite'}</Button>
+        </div>
+        <div className="mt-3"><Field label="Restrict to email (optional)"><TextInput type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} maxLength={160} placeholder="staff@example.com" /></Field></div>
+        {newInvite && (
+          <div className="mt-4 rounded-xl border border-primary/30 bg-primary/5 p-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">New invitation · expires in 7 days</p>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <code className="rounded-lg bg-background px-3 py-2 font-mono text-lg font-bold tracking-[0.18em]">{newInvite.code}</code>
+              <Button size="sm" variant="outline" onClick={() => void copyInvite(newInvite.code, 'Invitation code')}><Copy className="size-3.5" aria-hidden="true" />Copy code</Button>
+            </div>
+            <p className="mt-2 break-all text-xs text-muted-foreground">{newInvite.url}</p>
+            <Button size="sm" className="mt-2" onClick={() => void copyInvite(newInvite.url, 'Invitation link')}><Copy className="size-3.5" aria-hidden="true" />Copy sign-up link</Button>
+          </div>
+        )}
+        <div className="mt-4 space-y-2">
+          {(inviteData?.invites ?? []).map((invite) => (
+            <div key={invite.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2"><code className="font-mono text-sm font-semibold tracking-wider">{invite.token}</code><Pill tone={invite.revoked_at ? 'muted' : invite.use_count >= invite.max_uses ? 'warning' : 'success'}>{invite.revoked_at ? 'Revoked' : invite.use_count >= invite.max_uses ? 'Used' : 'Active'}</Pill></div>
+                <p className="mt-0.5 text-xs text-muted-foreground">{ROLE_LABELS[invite.role]} · {invite.use_count}/{invite.max_uses} uses · expires {new Date(invite.expires_at).toLocaleDateString('en-NG')}</p>
+                {invite.invited_email && <p className="text-xs text-muted-foreground">{invite.invited_email}</p>}
+              </div>
+              {!invite.revoked_at && invite.use_count < invite.max_uses && <div className="flex gap-1"><Button size="sm" variant="outline" onClick={() => void copyInvite(window.location.origin + '/sign-up?invite=' + invite.token, 'Invitation link')}><Copy className="size-3.5" aria-hidden="true" /></Button><Button size="sm" variant="outline" onClick={() => void revokeStaffInvite(invite.id)}>Revoke</Button></div>}
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <section aria-labelledby="requests-title">
         <div className="flex items-center justify-between gap-3">
