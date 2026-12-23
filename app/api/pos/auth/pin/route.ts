@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     if (!pairedDevice?.branchId || !pairedDevice.restaurantId) {
       throw new BadRequestError('Pair this terminal with the restaurant before staff PIN sign-in.')
     }
-    if (settings.devices.terminalAuth === 'nfc') {
+    if (settings.operation.staffIdentification === 'nfc' || settings.operation.staffIdentification === 'account' || settings.devices.terminalAuth === 'nfc') {
       throw new BadRequestError('PIN sign-in is switched off here. Tap your NFC card instead.')
     }
     if (staffId !== null && !settings.staff.showOnTerminal) {
@@ -33,14 +33,14 @@ export async function POST(request: Request) {
     }
 
     const identifier = staffId !== null ? `id:${staffId}` : staffCode
-    if (!checkRateLimit(`pin:${clientKey(request)}:${identifier}`, 8, 5 * 60 * 1000).allowed) {
+    if (!checkRateLimit(`pin-ip:${clientKey(request)}`, 30, 5 * 60 * 1000).allowed || !checkRateLimit(`pin:${clientKey(request)}:${identifier}`, 8, 5 * 60 * 1000).allowed) {
       return NextResponse.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
     const result = await pool.query<{ user_id: string; status: string; pin_hash: string | null; role: StaffRole }>(
       staffId !== null
-        ? 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE id = $1 AND branch_id = $2 AND restaurant_id = $3 LIMIT 1'
-        : 'SELECT user_id, status, pin_hash, role FROM staff_profiles WHERE upper(staff_code) = $1 AND branch_id = $2 AND restaurant_id = $3 LIMIT 1',
+        ? `SELECT sp.user_id, sp.status, sp.pin_hash, sp.role FROM staff_profiles sp JOIN pos_restaurant_memberships rm ON rm.restaurant_id=sp.restaurant_id AND rm.user_id=sp.user_id AND rm.status='active' WHERE sp.id=$1 AND sp.restaurant_id=$3 AND (rm.role IN ('admin','director') OR EXISTS (SELECT 1 FROM pos_branch_memberships bm WHERE bm.branch_id=$2 AND bm.user_id=sp.user_id)) LIMIT 1`
+        : `SELECT sp.user_id, sp.status, sp.pin_hash, sp.role FROM staff_profiles sp JOIN pos_restaurant_memberships rm ON rm.restaurant_id=sp.restaurant_id AND rm.user_id=sp.user_id AND rm.status='active' WHERE upper(sp.staff_code)=$1 AND sp.restaurant_id=$3 AND (rm.role IN ('admin','director') OR EXISTS (SELECT 1 FROM pos_branch_memberships bm WHERE bm.branch_id=$2 AND bm.user_id=sp.user_id)) LIMIT 1`,
       staffId !== null
         ? [staffId, pairedDevice.branchId, pairedDevice.restaurantId]
         : [staffCode, pairedDevice.branchId, pairedDevice.restaurantId],
