@@ -4,6 +4,7 @@ import { pool } from '@/lib/db'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
 import { requireApiRoles } from '@/lib/pos/session'
 import { MANAGEMENT_ROLES, type StaffRole } from '@/lib/pos/types'
+import { checkRateLimit, clientKey } from '@/lib/server/rate-limit'
 
 const INVITABLE_ROLES: StaffRole[] = ['waiter', 'cashier', 'kitchen', 'bar']
 
