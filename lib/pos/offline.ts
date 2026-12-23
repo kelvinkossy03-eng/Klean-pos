@@ -2,21 +2,36 @@ import type { CreateOrderInput } from '@/lib/pos/orders'
 import type { PosCatalog } from '@/lib/pos/types'
 
 const CATALOG_KEY = 'idera-pos-catalog-snapshot-v1'
+const STORAGE_KEY = 'idera-pos-offline-queue'
+
+function branchStorageKey(base: string, branchId?: number): string {
+  return branchId ? `${base}:branch:${branchId}` : base
+}
+
+function migrateLegacyBranchValue(base: string, scoped: string, branchId?: number): void {
+  if (branchId !== 1 || typeof window === 'undefined') return
+  if (window.localStorage.getItem(scoped) !== null) return
+  const legacy = window.localStorage.getItem(base)
+  if (legacy !== null) {
+    window.localStorage.setItem(scoped, legacy)
+    window.localStorage.removeItem(base)
+  }
+}
 
 /** Keeps the last menu, settings and tables so the till can open without a connection. */
-export function saveCatalogSnapshot(catalog: PosCatalog): void {
+export function saveCatalogSnapshot(catalog: PosCatalog, branchId?: number): void {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(CATALOG_KEY, JSON.stringify({ savedAt: new Date().toISOString(), catalog }))
+    window.localStorage.setItem(branchStorageKey(CATALOG_KEY, branchId), JSON.stringify({ savedAt: new Date().toISOString(), catalog }))
   } catch {
     // Storage can be full or blocked; the live catalog still works.
   }
 }
 
-export function loadCatalogSnapshot(): PosCatalog | null {
+export function loadCatalogSnapshot(branchId?: number): PosCatalog | null {
   if (typeof window === 'undefined') return null
   try {
-    const raw = window.localStorage.getItem(CATALOG_KEY)
+    const scopedKey = branchStorageKey(CATALOG_KEY, branchId)\n    migrateLegacyBranchValue(CATALOG_KEY, scopedKey, branchId)\n    const raw = window.localStorage.getItem(scopedKey)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { catalog?: PosCatalog }
     return parsed?.catalog && typeof parsed.catalog === 'object' ? parsed.catalog : null
@@ -35,7 +50,9 @@ export async function clearOfflineShell(): Promise<void> {
         keys.filter((key) => key.startsWith('idera-pos-')).map((key) => window.caches.delete(key)),
       )
     }
-    window.localStorage.removeItem(CATALOG_KEY)
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(CATALOG_KEY) || key.startsWith(STORAGE_KEY)) window.localStorage.removeItem(key)
+    }
   } catch {
     // Cache storage can be unavailable in private mode; signing out still succeeds.
   }
@@ -55,12 +72,10 @@ export interface QueuedOrder {
   lines: QueuedOrderLine[]
 }
 
-const STORAGE_KEY = 'idera-pos-offline-queue'
-
-export function loadQueue(): QueuedOrder[] {
+export function loadQueue(branchId?: number): QueuedOrder[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
+    const scopedKey = branchStorageKey(STORAGE_KEY, branchId)\n    migrateLegacyBranchValue(STORAGE_KEY, scopedKey, branchId)\n    const raw = window.localStorage.getItem(scopedKey)
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     return Array.isArray(parsed) ? (parsed as QueuedOrder[]) : []
@@ -69,11 +84,10 @@ export function loadQueue(): QueuedOrder[] {
   }
 }
 
-export function saveQueue(queue: QueuedOrder[]): void {
+export function saveQueue(queue: QueuedOrder[], branchId?: number): void {
   if (typeof window === 'undefined') return
   try {
-    if (queue.length === 0) window.localStorage.removeItem(STORAGE_KEY)
-    else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(queue))
+    const scopedKey = branchStorageKey(STORAGE_KEY, branchId)\n    if (queue.length === 0) window.localStorage.removeItem(scopedKey)\n    else window.localStorage.setItem(scopedKey, JSON.stringify(queue))
   } catch {
     // Storage can be full or blocked; the queue still lives in memory for this session.
   }
