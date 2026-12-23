@@ -1,5 +1,6 @@
 import { cookies, headers } from 'next/headers'
 import { auth } from '@/lib/auth'
+import { pool } from '@/lib/db'
 import { posPool } from '@/lib/pos/db'
 import { isDeviceAllowedForRole } from '@/lib/pos/device-policy'
 import { getPosSettings } from '@/lib/pos/settings'
@@ -8,6 +9,7 @@ import {
   type DeviceMode,
   type DeviceStation,
   type DeviceType,
+  type PosBranchSummary,
   type PosDevice,
   type PosStaff,
   type StaffRole,
@@ -27,6 +29,8 @@ interface StaffRow {
   nfc_uid: string | null
   created_at: Date
   updated_at: Date
+  restaurant_id: number | null
+  branch_id: number | null
   name: string
   email: string
 }
@@ -55,9 +59,9 @@ function mapStaff(row: StaffRow): PosStaff {
 }
 
 export async function loadStaffByUserId(userId: string): Promise<StaffRow | null> {
-  const result = await posPool.query<StaffRow>(
+  const result = await pool.query<StaffRow>(
     `SELECT sp.id, sp.user_id, sp.staff_code, sp.role, sp.requested_role, sp.status, sp.phone, sp.pin_hash, sp.nfc_uid,
-            sp.created_at, sp.updated_at, u.name, u.email
+            sp.restaurant_id, sp.branch_id, sp.created_at, sp.updated_at, u.name, u.email
        FROM staff_profiles sp
        JOIN "user" u ON u.id = sp.user_id
       WHERE sp.user_id = $1
@@ -123,12 +127,64 @@ export async function getPosSession(requestedRole?: string | null): Promise<PosS
   }
 
   const staff = mapStaff(row)
+  if (!row.restaurant_id || !row.branch_id) {
+    return { state: 'inactive', staff, user: { id: row.user_id, name: row.name, email: row.email } }
+  }
+
+  const branchResult = await pool.query<{
+    id: number
+    name: string
+    branch_code: string
+    city: string
+    state: string
+    restaurant_id: number
+    restaurant_name: string
+    plan: 'starter' | 'standard' | 'professional'
+  }>(
+    `SELECT b.id, b.name, b.branch_code, b.city, b.state,
+            r.id AS restaurant_id, r.name AS restaurant_name, r.plan
+       FROM pos_branches b
+       JOIN pos_restaurants r ON r.id = b.restaurant_id
+       JOIN pos_restaurant_memberships rm ON rm.restaurant_id = r.id
+      WHERE r.id = $1 AND rm.user_id = $2 AND rm.status = 'active'
+        AND b.status = 'active'
+        AND (
+          rm.role IN ('admin','director')
+          OR EXISTS (
+            SELECT 1 FROM pos_branch_memberships bm
+             WHERE bm.branch_id = b.id AND bm.user_id = rm.user_id
+          )
+        )
+      ORDER BY CASE WHEN b.id = $3 THEN 0 ELSE 1 END, b.id`
+    , [row.restaurant_id, userId, row.branch_id],
+  )
+  const availableBranches: PosBranchSummary[] = branchResult.rows.map((branch) => ({
+    id: Number(branch.id),
+    name: branch.name,
+    code: branch.branch_code,
+    city: branch.city,
+    state: branch.state,
+  }))
+  if (availableBranches.length === 0) {
+    return { state: 'inactive', staff, user: { id: row.user_id, name: row.name, email: row.email } }
+  }
+
+  let selectedBranch = availableBranches.find((branch) => branch.id === row.branch_id) ?? availableBranches[0]
+  try {
+    const store = await cookies()
+    const requestedBranchId = Number(store.get('pos_branch_id')?.value)
+    selectedBranch = availableBranches.find((branch) => branch.id === requestedBranchId) ?? selectedBranch
+  } catch {
+    // Keep the assigned branch when request cookies are unavailable.
+  }
+
   const actualRole = staff.role
   const canSwitchView = ROLE_PERMISSIONS[actualRole].length > 0
   const effectiveRole: StaffRole =
     requestedRole && canSwitchView && (ROLE_PERMISSIONS[actualRole] as StaffRole[]).includes(requestedRole as StaffRole)
       ? (requestedRole as StaffRole)
       : actualRole
+  const restaurant = branchResult.rows[0]
 
   return {
     state: 'active',
@@ -138,6 +194,12 @@ export async function getPosSession(requestedRole?: string | null): Promise<PosS
       actualRole,
       effectiveRole,
       canSwitchView,
+      restaurantId: Number(row.restaurant_id),
+      branchId: selectedBranch.id,
+      branchName: selectedBranch.name,
+      restaurantName: restaurant.restaurant_name,
+      restaurantPlan: restaurant.plan,
+      branches: availableBranches,
       pairedDevice: await getPairedDevice(),
     },
   }
