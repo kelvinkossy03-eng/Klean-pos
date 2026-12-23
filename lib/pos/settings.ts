@@ -1,4 +1,6 @@
-import { cookies } from 'next/headers'\nimport { pool } from '@/lib/db'\nimport { posPool, getPosTenantScope } from '@/lib/pos/db'
+import { cookies } from 'next/headers'
+import { pool } from '@/lib/db'
+import { posPool, getPosTenantScope } from '@/lib/pos/db'
 import { DEFAULT_POS_SETTINGS, type PosSettings } from '@/lib/pos/types'
 
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends Record<string, unknown> ? DeepPartial<T[K]> : T[K] }
