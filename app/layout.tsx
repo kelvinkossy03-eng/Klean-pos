@@ -2,6 +2,7 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Bricolage_Grotesque, DM_Sans } from 'next/font/google'
 import { ServiceWorkerRegister } from '@/components/pos/service-worker-register'
+import { AppInstallPrompt } from '@/components/pos/app-install-prompt'
 import './globals.css'
 
 const display = Bricolage_Grotesque({
@@ -49,6 +50,7 @@ export default function RootLayout({
       <body className={`${display.variable} ${sans.variable} bg-background font-sans text-foreground antialiased`}>
         {children}
         <ServiceWorkerRegister />
+        <AppInstallPrompt />
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
