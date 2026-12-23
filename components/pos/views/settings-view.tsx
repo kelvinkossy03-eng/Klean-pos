@@ -94,6 +94,31 @@ export function SettingsView() {
         description="Everything the till obeys: money, service, the kitchen and bar stations, devices, staff sign-up, offline behaviour, payments and receipts."
       />
 
+      <Card className="border-primary/30 bg-primary/[0.04]">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">Guided onboarding</p>
+          <h2 className="mt-1 font-display text-xl font-semibold tracking-tight">Restaurant setup centre</h2>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">Complete these steps in order. Save each section before moving on. You can change your setup later.</p>
+        </div>
+        <ol className="mt-4 grid gap-2 sm:grid-cols-2">
+          {[
+            ['1','Restaurant profile','Trading name, branch, contacts and receipt details.','#restaurant-setup'],
+            ['2','Operating workflow','Devices, staff sign-in, cashier and table rules.','#operation-setup'],
+            ['3','Kitchen and bar','Printer-only, display-only or both for each station.','#stations-setup'],
+            ['4','Devices and NFC','Set device rules, pair a terminal, then assign staff PIN/NFC.','#devices-setup'],
+            ['5','Payments and receipts','Enable accepted payment methods and receipt options.','#payments-setup'],
+            ['6','Offline and stock','Choose offline behaviour and stock warning rules.','#offline-setup'],
+          ].map(([number,title,description,href]) => (
+            <li key={number}><a href={href} className="flex h-full items-start gap-3 rounded-xl border border-border bg-background/70 p-3 transition-colors hover:border-primary/50 hover:bg-secondary/60">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-xs font-bold text-primary">{number}</span>
+              <span><span className="block text-sm font-semibold">{title}</span><span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{description}</span></span>
+            </a></li>
+          ))}
+        </ol>
+        <p className="mt-3 rounded-lg bg-background/70 px-3 py-2 text-xs leading-relaxed text-muted-foreground">NFC: use a compatible reader to capture the real card UID; never invent one. Printing: browser/device support is required here—silent background thermal printing needs a separate print service.</p>
+      </Card>
+
+      <div id="operation-setup" />
       <Card>
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-semibold tracking-tight">How this restaurant operates</h2>
@@ -169,6 +194,7 @@ export function SettingsView() {
 
       <Card>
         <div className="flex items-center justify-between gap-3">
+          <span id="restaurant-setup" />
           <h2 className="font-display text-xl font-semibold tracking-tight">Restaurant</h2>
           <SaveButton section="restaurant" />
         </div>
@@ -286,6 +312,7 @@ export function SettingsView() {
 
       <Card>
         <div className="flex items-center justify-between gap-3">
+          <span id="stations-setup" />
           <h2 className="font-display text-xl font-semibold tracking-tight">Kitchen &amp; bar stations</h2>
           <SaveButton section="stations" />
         </div>
@@ -345,6 +372,7 @@ export function SettingsView() {
 
       <Card>
         <div className="flex items-center justify-between gap-3">
+          <span id="devices-setup" />
           <h2 className="font-display text-xl font-semibold tracking-tight">Devices &amp; sign-in</h2>
           <SaveButton section="devices" />
         </div>
@@ -427,6 +455,7 @@ export function SettingsView() {
 
       <Card>
         <div className="flex items-center justify-between gap-3">
+          <span id="offline-setup" />
           <h2 className="font-display text-xl font-semibold tracking-tight">Offline</h2>
           <SaveButton section="offline" />
         </div>
@@ -479,7 +508,8 @@ export function SettingsView() {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold tracking-tight">Payments</h2>
+            <span id="payments-setup" />
+          <h2 className="font-display text-xl font-semibold tracking-tight">Payments</h2>
             <SaveButton section="payments" />
           </div>
           <div className="mt-2 rounded-xl border border-border bg-background/40 px-4 py-1">
