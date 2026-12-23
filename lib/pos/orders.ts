@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { posPool } from '@/lib/pos/db'
 import { BadRequestError } from '@/lib/pos/http'
@@ -696,7 +697,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         footer: settings.restaurant.kotFooter,
       })
       createdTickets.push({ ticket, station, printPayload: payload })
-      if (stationConfig.enabled && (stationConfig.mode === 'printer' || stationConfig.autoPrint)) {
+      if (stationConfig.enabled && (stationConfig.mode === 'printer' || stationConfig.mode === 'both' || stationConfig.autoPrint)) {
         await client.query(
           `INSERT INTO pos_print_jobs (order_id, ticket_id, station, job_type, status, copies, paper_width, payload, created_at)
            VALUES ($1,$2,$3,'kot','pending',$4,$5,$6::jsonb,$7)`,
@@ -711,6 +712,25 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
       input.source === 'offline' ? 'Order created offline and synced' : `Order created (${input.orderType.replace('_', ' ')})`,
       now,
     ])
+    if (paymentStatus === 'paid' && paymentMethod) {
+      await client.query(
+        `INSERT INTO pos_order_payments
+         (order_id, method, amount_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
+         VALUES ($1,$2,$3,'captured',$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
+        [
+          orderRow.id,
+          paymentMethod,
+          total,
+          `order-${input.clientId}`,
+          actor.userId,
+          actor.name,
+          input.source,
+          amountPaid > total ? `Cash tendered: ${amountPaid}; change: ${change}` : '',
+          now,
+        ],
+      )
+    }
     if (paymentStatus === 'paid') {
       await client.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)', [
         orderRow.id,
@@ -886,6 +906,16 @@ export async function payOrder(
           : false
   if (!enabled) throw new BadRequestError('That payment method is disabled.')
 
+  if (settings.operation.paymentCollection === 'cashier' && actor.role === 'waiter') {
+    throw new BadRequestError('This restaurant requires the cashier to collect customer payments.')
+  }
+  if (settings.operation.paymentCollection === 'waiter' && actor.role === 'cashier') {
+    throw new BadRequestError('This restaurant allows waiters to collect customer payments.')
+  }
+  if (!settings.operation.cashierEnabled && actor.role === 'cashier') {
+    throw new BadRequestError('The cashier role is disabled for this restaurant.')
+  }
+
   let amountPaid = order.total_naira
   let change = 0
   if (method === 'cash') {
@@ -906,6 +936,22 @@ export async function payOrder(
             paid_at = $4, updated_at = $4, status = $5, completed_at = COALESCE(completed_at, $6)
       WHERE id = $7`,
     [method, amountPaid, change, now, nextStatus, completedAt, orderId],
+  )
+  await posPool.query(
+    `INSERT INTO pos_order_payments
+     (order_id, method, amount_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
+     VALUES ($1,$2,$3,'captured',$4,$5,$6,'pos',$7,$8)
+     ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
+    [
+      orderId,
+      method,
+      order.total_naira,
+      `order-payment-${orderId}`,
+      actor.userId,
+      actor.name,
+      amountPaid > order.total_naira ? `Cash tendered: ${amountPaid}; change: ${change}` : '',
+      now,
+    ],
   )
   await posPool.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)', [
     orderId,
