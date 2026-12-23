@@ -78,7 +78,7 @@ export async function getPairedDevice(): Promise<PosDevice | null> {
     const store = await cookies()
     const token = store.get('pos_device_token')?.value
     if (!token) return null
-    const result = await posPool.query<{
+    const result = await pool.query<{
       id: number
       name: string
       type: DeviceType
@@ -90,6 +90,8 @@ export async function getPairedDevice(): Promise<PosDevice | null> {
       paired_at: Date | null
       last_seen_at: Date | null
       created_at: Date
+      branch_id: number
+      restaurant_id: number
     }>('SELECT * FROM pos_devices WHERE token = $1 AND status = $2 LIMIT 1', [token, 'active'])
     const row = result.rows[0]
     if (!row) return null
@@ -105,6 +107,8 @@ export async function getPairedDevice(): Promise<PosDevice | null> {
       pairedAt: row.paired_at ? row.paired_at.toISOString() : null,
       lastSeenAt: row.last_seen_at ? row.last_seen_at.toISOString() : null,
       createdAt: row.created_at.toISOString(),
+      branchId: Number(row.branch_id),
+      restaurantId: Number(row.restaurant_id),
     }
   } catch {
     return null
