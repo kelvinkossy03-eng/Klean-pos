@@ -153,7 +153,7 @@ export async function POST(request: Request) {
       }
       case 'staff.create': {
         const input = staffCreateSchema.parse(body.payload)
-        const staff = await createStaff(input, context.actualRole)
+        const staff = await createStaff(input, context.actualRole, context.user.id)
         return NextResponse.json({ staff })
       }
       case 'staff.update': {
