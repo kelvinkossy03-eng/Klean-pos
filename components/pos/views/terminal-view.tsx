@@ -168,7 +168,7 @@ export function TerminalView() {
   }
 
   function addLine(line: Omit<CartLine, 'key'>) {
-    const key = `${line.menuItemId}|${[...line.optionIds].sort().join(',')}|${line.notes.trim().toLowerCase()}`
+    const key = `${line.plateNumber}|${line.menuItemId}|${[...line.optionIds].sort().join(',')}|${line.notes.trim().toLowerCase()}`
     setCart((current) => {
       const existing = current.find((entry) => entry.key === key)
       if (existing) {
@@ -392,18 +392,26 @@ export function TerminalView() {
       {orderType === 'dine_in' && (
         <div className="rounded-xl border border-border p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-sm font-semibold">Guest plates</span>
-            <span className="text-xs text-muted-foreground">Add items to the selected plate</span>
+            <div>
+              <span className="text-sm font-semibold">Guest plates</span>
+              <p className="text-xs text-muted-foreground">Each plate has its own items. Switch plates to review or edit.</p>
+            </div>
+            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">Plate {activePlate}</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            {Array.from({ length: Math.max(4, activePlate) }, (_, index) => index + 1).map((plate) => (
-              <button key={plate} type="button" onClick={() => setActivePlate(plate)} aria-pressed={activePlate === plate}
-                className={cn('h-9 rounded-lg border px-3 text-xs font-semibold', activePlate === plate ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground')}>
-                Plate {plate}
-              </button>
-            ))}
-            <button type="button" onClick={() => setActivePlate((current) => Math.min(40, current + 1))} disabled={activePlate >= 40}
-              className="h-9 rounded-lg border border-dashed border-primary px-3 text-xs font-semibold text-primary">+ Add plate</button>
+            {Array.from({ length: Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) }, (_, index) => index + 1).map((plate) => {
+              const count = cart.filter((line) => line.plateNumber === plate).reduce((sum, line) => sum + line.quantity, 0)
+              return (
+                <button key={plate} type="button" onClick={() => setActivePlate(plate)} aria-pressed={activePlate === plate}
+                  className={cn('flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold', activePlate === plate ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground')}>
+                  Plate {plate}
+                  <span className={cn('rounded-full px-1.5 py-0.5 text-[10px]', activePlate === plate ? 'bg-primary-foreground/20' : 'bg-secondary')}>{count}</span>
+                </button>
+              )
+            })}
+            <button type="button" onClick={() => setActivePlate(Math.min(40, Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) + 1))}
+              disabled={Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) >= 40}
+              className="h-10 rounded-lg border border-dashed border-primary px-3 text-xs font-semibold text-primary">+ Add plate</button>
           </div>
         </div>
       )}
@@ -416,7 +424,7 @@ export function TerminalView() {
         </div>
       ) : (
         <ul className="divide-y divide-border">
-          {cart.map((line) => (
+          {cart.filter((line) => orderType !== 'dine_in' || line.plateNumber === activePlate).map((line) => (
             <li key={line.key} className="py-2.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
