@@ -91,6 +91,8 @@ export const posOrderPayments = pgTable('pos_order_payments', {
   orderId: integer('order_id').notNull(),
   method: text('method').notNull(),
   amountNaira: integer('amount_naira').notNull(),
+  tenderedNaira: integer('tendered_naira').notNull().default(0),
+  changeGivenNaira: integer('change_given_naira').notNull().default(0),
   status: text('status').notNull().default('captured'),
   reference: text('reference'),
   idempotencyKey: text('idempotency_key').notNull(),
