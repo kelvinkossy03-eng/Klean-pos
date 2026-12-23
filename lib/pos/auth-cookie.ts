@@ -11,7 +11,7 @@ export const DEVICE_COOKIE = 'pos_device_token'
 export async function createSessionForUser(userId: string): Promise<void> {
   const ctx = await auth.$context
   const session = await ctx.internalAdapter.createSession(userId, false)
-  const signature = createHmac('sha256', ctx.secret).update(session.token).digest('base64')
+  const signature = createHmac('sha256', ctx.secret).update(session.token).digest('base64url')
   // Next.js encodes cookie values itself, so pass the raw signed value here.
   const value = `${session.token}.${signature}`
   const { name, attributes } = ctx.authCookies.sessionToken
