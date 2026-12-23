@@ -42,6 +42,9 @@ export function StaffView() {
 
   const [myPin, setMyPin] = useState('')
   const [myNfc, setMyNfc] = useState('')
+  const [assignBranchId, setAssignBranchId] = useState('')
+  const [assignUserId, setAssignUserId] = useState('')
+  const [assigning, setAssigning] = useState(false)
 
   const isManager = actualRole === 'manager'
   const assignableRoles = isManager ? ASSIGNABLE_BY_MANAGER : ALL_ROLES
@@ -168,6 +171,26 @@ export function StaffView() {
     }
   }
 
+  async function assignStaffToBranch() {
+    const branchId = Number(assignBranchId)
+    if (!Number.isSafeInteger(branchId) || !assignUserId) {
+      notify('Choose a staff member and branch.', 'error')
+      return
+    }
+    setAssigning(true)
+    try {
+      await postJson('/api/pos/branches', 'POST', { action: 'assign_staff', branchId, staffUserId: assignUserId })
+      const branch = session.branches.find((item) => item.id === branchId)
+      const person = data.staff.find((item) => item.userId === assignUserId)
+      notify(`${person?.name ?? 'Staff member'} assigned to ${branch?.name ?? 'branch'}`, 'success')
+      setAssignUserId('')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not assign the staff member.', 'error')
+    } finally {
+      setAssigning(false)
+    }
+  }
+
   async function selfService(action: 'set_pin' | 'register_nfc' | 'clear_nfc', body: Record<string, unknown>, message: string) {
     setBusy(true)
     try {
@@ -195,6 +218,43 @@ export function StaffView() {
           </Button>
         }
       />
+
+      {(actualRole === 'admin' || actualRole === 'director') && session.branches.length > 1 && (
+        <Card>
+          <div className="flex items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Users className="size-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="font-display text-lg font-semibold tracking-tight">Branch staff access</h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                Assign an existing staff account to another branch in this restaurant. The staff member keeps one login and can switch between assigned branches.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <Field label="Staff member">
+              <SelectInput value={assignUserId} onChange={(event) => setAssignUserId(event.target.value)}>
+                <option value="">Choose staff</option>
+                {data.staff.filter((person) => person.status === 'active').map((person) => (
+                  <option key={person.userId} value={person.userId}>{person.name} · {ROLE_SHORT_LABELS[person.role]}</option>
+                ))}
+              </SelectInput>
+            </Field>
+            <Field label="Grant access to">
+              <SelectInput value={assignBranchId} onChange={(event) => setAssignBranchId(event.target.value)}>
+                <option value="">Choose branch</option>
+                {session.branches.filter((branch) => branch.id !== session.branchId).map((branch) => (
+                  <option key={branch.id} value={String(branch.id)}>{branch.name}</option>
+                ))}
+              </SelectInput>
+            </Field>
+            <Button disabled={assigning || !assignUserId || !assignBranchId} onClick={() => void assignStaffToBranch()}>
+              {assigning ? 'Assigning…' : 'Assign branch'}
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <section aria-labelledby="requests-title">
         <div className="flex items-center justify-between gap-3">
