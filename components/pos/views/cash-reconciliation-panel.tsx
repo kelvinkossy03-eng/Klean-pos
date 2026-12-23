@@ -46,7 +46,7 @@ async function cashFetcher(url: string): Promise<CashResponse> {
 }
 
 export function CashReconciliationPanel() {
-  const { actualRole, notify } = usePos()
+  const { notify } = usePos()
   const { data, error, isLoading, mutate } = useSWR<CashResponse>(
     '/api/pos/cash-sessions',
     cashFetcher,
@@ -59,7 +59,6 @@ export function CashReconciliationPanel() {
 
   const openSession = data?.sessions.find((session) => session.staff_user_id === data.currentUserId && session.status === 'open')
   const mySubmitted = data?.sessions.find((session) => session.staff_user_id === data.currentUserId && session.status === 'submitted')
-  const isManager = ['admin', 'director', 'manager'].includes(actualRole)
 
   async function startSession() {
     const float = Math.floor(Number(openingFloat) || 0)
