@@ -438,6 +438,13 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     throw new BadRequestError(settings.service.pauseMessage)
   }
 
+  if (input.payment && settings.operation.paymentCollection === 'cashier' && actor.role === 'waiter') {
+    throw new BadRequestError('This restaurant requires the cashier to collect customer payments.')
+  }
+  if (input.payment && settings.operation.paymentCollection === 'waiter' && actor.role === 'cashier') {
+    throw new BadRequestError('This restaurant allows waiters to collect customer payments.')
+  }
+
   const role: StaffRole = actor.role
   const isManagement = MANAGEMENT_ROLES.includes(role)
   const discountPercent = Math.max(0, Math.min(input.discountPercent ?? 0, 100))
@@ -468,11 +475,14 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     const menuById = new Map(menuResult.rows.map((row) => [row.id, row]))
 
     let tableLabel: string | null = null
-    if (input.tableId) {
-      const tableResult = await client.query<{ label: string }>('SELECT label FROM pos_tables WHERE id = $1', [input.tableId])
+    const tableMode = settings.operation.tableMode
+    const selectedTableId = tableMode === 'disabled' ? null : input.tableId
+    const tableRequired = tableMode === 'required' || (tableMode !== 'disabled' && settings.service.requireTable)
+    if (selectedTableId) {
+      const tableResult = await client.query<{ label: string }>('SELECT label FROM pos_tables WHERE id = $1', [selectedTableId])
       if (!tableResult.rows[0]) throw new BadRequestError('That table no longer exists.')
       tableLabel = tableResult.rows[0].label
-    } else if (input.orderType === 'dine_in' && settings.service.requireTable) {
+    } else if (input.orderType === 'dine_in' && tableRequired) {
       throw new BadRequestError('Select a table for dine-in orders.')
     }
 
@@ -519,7 +529,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         quantity,
         options: selected,
         notes: (item.notes ?? '').slice(0, 240),
-        plateNumber: Math.max(1, Math.min(40, Math.floor(item.plateNumber ?? 1))),
+        plateNumber: settings.operation.platesEnabled ? Math.max(1, Math.min(40, Math.floor(item.plateNumber ?? 1))) : 1,
         lineTotalNaira: unitPrice * quantity,
         sortOrder: ++sortOrder,
       }
