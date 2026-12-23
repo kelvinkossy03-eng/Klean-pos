@@ -21,17 +21,19 @@ export async function POST(request: Request) {
       throw new BadRequestError('Pair this terminal with the restaurant before NFC sign-in.')
     }
     const settings = await getPosSettings()
-    if (settings.devices.terminalAuth === 'pin') {
+    if (settings.operation.staffIdentification === 'pin' || settings.operation.staffIdentification === 'account' || settings.devices.terminalAuth === 'pin') {
       throw new BadRequestError('NFC sign-in is switched off here. Use your staff PIN instead.')
     }
-    if (!checkRateLimit(`nfc:${clientKey(request)}:${uid}`, 8, 5 * 60 * 1000).allowed) {
+    if (!checkRateLimit(`nfc-ip:${clientKey(request)}`, 30, 5 * 60 * 1000).allowed || !checkRateLimit(`nfc:${clientKey(request)}:${uid}`, 8, 5 * 60 * 1000).allowed) {
       return NextResponse.json({ error: 'Too many card attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
     const result = await pool.query<{ user_id: string; status: string; role: StaffRole }>(
-      `SELECT user_id, status, role
-         FROM staff_profiles
-        WHERE upper(nfc_uid) = $1 AND branch_id = $2 AND restaurant_id = $3
+      `SELECT sp.user_id, sp.status, sp.role
+         FROM staff_profiles sp
+         JOIN pos_restaurant_memberships rm ON rm.restaurant_id=sp.restaurant_id AND rm.user_id=sp.user_id AND rm.status='active'
+        WHERE upper(sp.nfc_uid)=$1 AND sp.restaurant_id=$3
+          AND (rm.role IN ('admin','director') OR EXISTS (SELECT 1 FROM pos_branch_memberships bm WHERE bm.branch_id=$2 AND bm.user_id=sp.user_id))
         LIMIT 1`,
       [uid, device.branchId, device.restaurantId],
     )
