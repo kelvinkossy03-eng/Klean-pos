@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Download, Smartphone, WifiOff, X } from 'lucide-react'
+import { Download, X } from 'lucide-react'
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>
@@ -12,7 +12,6 @@ export function AppInstallPrompt() {
   const [installEvent, setInstallEvent] = useState<InstallPromptEvent | null>(null)
   const [installed, setInstalled] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
     const standalone = window.matchMedia('(display-mode: standalone)').matches ||
@@ -25,6 +24,7 @@ export function AppInstallPrompt() {
     const onInstalled = () => {
       setInstalled(true)
       setInstallEvent(null)
+      setHelpOpen(false)
     }
     window.addEventListener('beforeinstallprompt', onPrompt)
     window.addEventListener('appinstalled', onInstalled)
@@ -34,7 +34,7 @@ export function AppInstallPrompt() {
     }
   }, [])
 
-  if (installed || dismissed) return null
+  if (installed) return null
 
   async function install() {
     if (!installEvent) {
@@ -48,25 +48,25 @@ export function AppInstallPrompt() {
   }
 
   return (
-    <aside className="fixed bottom-3 left-3 right-3 z-[80] mx-auto max-w-xl rounded-2xl border border-primary/30 bg-card/95 p-3 shadow-2xl backdrop-blur-xl sm:bottom-5">
-      <div className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Smartphone className="size-5" /></span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">Install POS on this device</p>
-          <p className="text-xs text-muted-foreground">Keep the app available and open its cached workspace when the internet is down.</p>
-        </div>
-        <button type="button" onClick={() => void install()} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground">
-          <Download className="size-3.5" /> Install
-        </button>
-        <button type="button" aria-label="Dismiss install prompt" onClick={() => setDismissed(true)} className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary"><X className="size-4" /></button>
-      </div>
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => void install()}
+        aria-label="Download or install Klean POS"
+        title="Download / Install app"
+        className="inline-flex size-9 items-center justify-center rounded-full border border-border bg-card text-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <Download className="size-4" aria-hidden="true" />
+      </button>
       {helpOpen && (
-        <div className="mt-3 rounded-xl border border-border bg-background p-3 text-xs leading-relaxed">
-          <p className="font-semibold">Install from your browser</p>
-          <p className="mt-1 text-muted-foreground">On Android, open the browser menu (⋮) and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. On iPhone, use Safari’s Share menu and choose <strong>Add to Home Screen</strong>.</p>
-          <p className="mt-2 flex items-start gap-2 text-muted-foreground"><WifiOff className="mt-0.5 size-4 shrink-0" /> Open the app once while online and sign in so its app shell and branch data can be cached before going offline.</p>
+        <div role="dialog" aria-label="Install Klean POS" className="absolute right-0 top-11 z-[90] w-72 rounded-xl border border-border bg-card p-3 text-card-foreground shadow-xl">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold">Install Klean POS</p>
+            <button type="button" aria-label="Close install help" onClick={() => setHelpOpen(false)} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><X className="size-4" /></button>
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">If the install prompt did not open, use your browser menu (⋮) and choose “Install app” or “Add to Home screen”. On iPhone, use Safari’s Share menu, then “Add to Home Screen”.</p>
         </div>
       )}
-    </aside>
+    </div>
   )
 }
