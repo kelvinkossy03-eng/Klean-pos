@@ -175,8 +175,8 @@ export async function saveMenuItem(input: MenuItemInput): Promise<PosMenuItem> {
     `INSERT INTO pos_menu_items
       (restaurant_id, branch_id, category_id, name, description, price_naira, station, fulfillment, prep_minutes,
        available, featured, track_stock, stock, tags, options, sort_order)
-     VALUES ($15,$16,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,
-       (SELECT COALESCE(MAX(sort_order),0)+1 FROM pos_menu_items WHERE category_id=$1 AND branch_id=$16 AND restaurant_id=$15))
+     VALUES ($14,$15,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13::jsonb,
+       (SELECT COALESCE(MAX(sort_order),0)+1 FROM pos_menu_items WHERE category_id=$1 AND branch_id=$15 AND restaurant_id=$14))
      RETURNING id`,
     [...values, branch.restaurantId, branch.branchId],
   )

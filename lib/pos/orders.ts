@@ -66,6 +66,8 @@ type Db = Pick<typeof posPool, 'query'>
 
 interface OrderRow {
   id: number
+  restaurant_id: number
+  branch_id: number
   order_number: string
   client_id: string
   channel: string
@@ -466,6 +468,14 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
   const client = await posPool.connect()
   try {
     await client.query('BEGIN')
+    const tenantResult = await client.query<{ id: number; restaurant_id: number }>(
+      `SELECT id, restaurant_id FROM pos_branches
+        WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint
+          AND status = 'active'
+        LIMIT 1`,
+    )
+    const tenant = tenantResult.rows[0]
+    if (!tenant) throw new BadRequestError('An active restaurant branch is required to create orders.')
 
     const menuIds = Array.from(new Set(input.items.map((item) => item.menuItemId)))
     const menuResult = await client.query<MenuItemRow>(
@@ -642,13 +652,15 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
 
     const orderResult = await client.query<OrderRow>(
       `INSERT INTO pos_orders
-        (order_number, client_id, channel, order_type, table_id, table_label, guest_name, guest_phone, guest_count,
+        (restaurant_id, branch_id, order_number, client_id, channel, order_type, table_id, table_label, guest_name, guest_phone, guest_count,
          staff_user_id, staff_name, status, payment_status, payment_method, subtotal_naira, discount_naira,
          discount_percent, vat_naira, service_charge_naira, tip_naira, total_naira, amount_paid_naira, change_naira,
          notes, source, offline_created_at, device_id, created_at, updated_at, fired_at, paid_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$28,$28,$29)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$30,$30,$31)
        RETURNING *`,
       [
+        tenant.restaurant_id,
+        tenant.id,
         orderNumber,
         input.clientId,
         input.orderType === 'dine_in' ? 'pos' : input.orderType,
@@ -773,10 +785,12 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     if (paymentStatus === 'paid' && paymentMethod) {
       await client.query(
         `INSERT INTO pos_order_payments
-         (order_id, method, amount_naira, tendered_naira, change_given_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
-         VALUES ($1,$2,$3,$4,$5,'captured',$6,$7,$8,$9,$10,$11)
+         (restaurant_id, branch_id, order_id, method, amount_naira, tendered_naira, change_given_naira, status, idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'captured',$8,$9,$10,$11,$12,$13)
          ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
         [
+          tenant.restaurant_id,
+          tenant.id,
           orderRow.id,
           paymentMethod,
           total,
@@ -1041,11 +1055,13 @@ export async function payOrder(
       )
       await client.query(
         `INSERT INTO pos_order_payments
-         (order_id, method, amount_naira, tendered_naira, change_given_naira, status,
+         (restaurant_id, branch_id, order_id, method, amount_naira, tendered_naira, change_given_naira, status,
           idempotency_key, recorded_by_user_id, recorded_by_name, source, notes, created_at)
-         VALUES ($1,$2,$3,$4,$5,'captured',$6,$7,$8,'pos',$9,$10)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'captured',$8,$9,$10,'pos',$11,$12)
          ON CONFLICT (branch_id, idempotency_key) DO NOTHING`,
         [
+          order.restaurant_id,
+          order.branch_id,
           orderId,
           method,
           order.total_naira,
