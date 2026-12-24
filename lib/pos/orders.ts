@@ -299,7 +299,7 @@ export async function listOrders(options: { scope?: 'active' | 'today' | 'all'; 
   const scope = options.scope ?? 'active'
   let where = "status NOT IN ('completed', 'cancelled')"
   if (scope === 'today') {
-    where = "created_at >= date_trunc('day', now())"
+    where = "created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos')"
   } else if (scope === 'all') {
     where = 'true'
   }
@@ -421,6 +421,8 @@ interface MenuItemRow {
   fulfillment: Fulfillment
   prep_minutes: number
   available: boolean
+  track_stock: boolean
+  stock: number | null
   options: { id: string; name: string; required: boolean; maxSelect: number; options: { id: string; name: string; priceDeltaNaira: number }[] }[]
 }
 
@@ -467,7 +469,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
 
     const menuIds = Array.from(new Set(input.items.map((item) => item.menuItemId)))
     const menuResult = await client.query<MenuItemRow>(
-      'SELECT id, name, price_naira, station, fulfillment, prep_minutes, available, options FROM pos_menu_items WHERE id = ANY($1::int[])',
+      'SELECT id, name, price_naira, station, fulfillment, prep_minutes, available, track_stock, stock, options FROM pos_menu_items WHERE id = ANY($1::int[])',
       [menuIds],
     )
     const menuById = new Map(menuResult.rows.map((row) => [row.id, row]))
@@ -495,6 +497,13 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
       }
       const selected: SelectedOption[] = []
       const optionIds = item.optionIds ?? []
+      const configuredOptionIds = new Set((menuItem.options ?? []).flatMap((group) => group.options.map((option) => option.id)))
+      if (
+        new Set(optionIds).size !== optionIds.length ||
+        optionIds.some((optionId) => !configuredOptionIds.has(optionId))
+      ) {
+        throw new BadRequestError(`One or more selected options are invalid for ${menuItem.name}.`)
+      }
       for (const group of menuItem.options ?? []) {
         const chosen = group.options.filter((option) => optionIds.includes(option.id))
         if (chosen.length > group.maxSelect) {
@@ -532,6 +541,29 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         sortOrder: ++sortOrder,
       }
     })
+
+    // Reserve tracked inventory with a conditional update inside the order transaction.
+    // The database condition prevents concurrent tills from overselling the same stock.
+    const stockDemand = new Map<number, number>()
+    for (const line of lines) {
+      const menuItem = menuById.get(line.menuItemId)
+      if (menuItem?.track_stock) {
+        stockDemand.set(line.menuItemId, (stockDemand.get(line.menuItemId) ?? 0) + line.quantity)
+      }
+    }
+    for (const [menuItemId, quantity] of stockDemand) {
+      const reserved = await client.query(
+        `UPDATE pos_menu_items
+            SET stock = stock - $1, updated_at = now()
+          WHERE id = $2 AND track_stock = true AND stock IS NOT NULL AND stock >= $1
+          RETURNING id`,
+        [quantity, menuItemId],
+      )
+      if (!reserved.rowCount) {
+        const item = menuById.get(menuItemId)
+        throw new BadRequestError(`Not enough stock for ${item?.name ?? 'one of the selected items'}.`)
+      }
+    }
 
     const subtotal = lines.reduce((sum, line) => sum + line.lineTotalNaira, 0)
     const discount = Math.round((subtotal * discountPercent) / 100)
@@ -621,7 +653,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         input.clientId,
         input.orderType === 'dine_in' ? 'pos' : input.orderType,
         input.orderType,
-        input.tableId ?? null,
+        selectedTableId ?? null,
         tableLabel,
         input.guestName?.trim() || null,
         input.guestPhone?.trim() || null,
@@ -649,6 +681,24 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
       ],
     )
     const orderRow = orderResult.rows[0]
+
+    if (stockDemand.size > 0) {
+      const reservation = await client.query(
+        `INSERT INTO pos_audit_log
+         (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
+         SELECT b.restaurant_id, b.id, $1, $2, 'inventory.stock_reserved', 'order', $3, $4::jsonb
+           FROM pos_branches b
+          WHERE b.id = NULLIF(current_setting('app.branch_id', true), '')::bigint
+         RETURNING id`,
+        [
+          actor.userId,
+          actor.name,
+          String(orderRow.id),
+          JSON.stringify({ items: Array.from(stockDemand, ([menuItemId, quantity]) => ({ menuItemId, quantity })) }),
+        ],
+      )
+      if (!reservation.rowCount) throw new BadRequestError('Could not record the inventory reservation.')
+    }
 
     for (const line of lines) {
       await client.query(
@@ -811,96 +861,118 @@ async function recomputeOrderStatus(db: Db, orderId: number): Promise<void> {
 export type TicketAction = 'prepare' | 'ready' | 'serve' | 'reprint'
 
 export async function applyTicketAction(ticketId: number, action: TicketAction, actor: Actor): Promise<PosOrder> {
-  const ticketResult = await posPool.query<TicketRow>('SELECT * FROM pos_order_tickets WHERE id = $1', [ticketId])
-  const ticket = ticketResult.rows[0]
-  if (!ticket) throw new BadRequestError('Ticket not found.')
-
-  if (action !== 'reprint') {
-    const allowed = TICKET_ACTIONS[actor.role] ?? []
-    if (!allowed.includes(action)) {
-      throw new BadRequestError('You cannot perform that action on this ticket.')
-    }
-  }
-
   const settings = await getPosSettings()
-  const printerOnly = settings.stations[ticket.station].mode === 'printer'
-  if (printerOnly && action !== 'reprint') {
-    const allowedManualAction =
-      (action === 'serve' && actor.role === 'waiter') ||
-      (action === 'ready' && MANAGEMENT_ROLES.includes(actor.role)) ||
-      (action === 'serve' && MANAGEMENT_ROLES.includes(actor.role))
-    if (!allowedManualAction) {
-      throw new BadRequestError('This station is printer-only. Kitchen status changes are managed by a supervisor or waiter after the printed ticket is completed.')
+  const client = await posPool.connect()
+  let orderId = 0
+  try {
+    await client.query('BEGIN')
+    const ticketResult = await client.query<TicketRow>(
+      'SELECT * FROM pos_order_tickets WHERE id = $1 FOR UPDATE',
+      [ticketId],
+    )
+    const ticket = ticketResult.rows[0]
+    if (!ticket) throw new BadRequestError('Ticket not found.')
+    orderId = ticket.order_id
+
+    if (action !== 'reprint') {
+      const allowed = TICKET_ACTIONS[actor.role] ?? []
+      if (!allowed.includes(action)) throw new BadRequestError('You cannot perform that action on this ticket.')
+    } else if (!MANAGEMENT_ROLES.includes(actor.role) && actor.role !== ticket.station) {
+      throw new BadRequestError('Only management or the matching station team can reprint this ticket.')
     }
+
+    const printerOnly = settings.stations[ticket.station].mode === 'printer'
+    if (printerOnly && action !== 'reprint') {
+      const allowedManualAction =
+        (action === 'serve' && actor.role === 'waiter') ||
+        (action === 'ready' && MANAGEMENT_ROLES.includes(actor.role)) ||
+        (action === 'serve' && MANAGEMENT_ROLES.includes(actor.role))
+      if (!allowedManualAction) {
+        throw new BadRequestError('This station is printer-only. Kitchen status changes are managed by a supervisor or waiter after the printed ticket is completed.')
+      }
+    }
+
+    const now = new Date()
+    if (action === 'reprint') {
+      const orderResult = await client.query<OrderRow>(
+        'SELECT * FROM pos_orders WHERE id = $1 LIMIT 1',
+        [ticket.order_id],
+      )
+      const orderRow = orderResult.rows[0]
+      if (!orderRow) throw new BadRequestError('Order not found.')
+      const [order] = await hydrateOrders(client as unknown as Db, [orderRow])
+      const stationItems = order.items.filter((item) => item.station === ticket.station)
+      const stationLabel = ticket.station === 'kitchen' ? 'KITCHEN' : 'BAR'
+      const payload = buildKotPayload({
+        settings,
+        orderNumber: order.orderNumber,
+        orderType: order.orderType,
+        tableLabel: order.tableLabel,
+        guestName: order.guestName,
+        staffName: order.staffName,
+        createdAt: order.createdAt,
+        ticketNumber: ticket.ticket_number,
+        stationLabel,
+        items: stationItems.map((item) => ({
+          quantity: item.quantity,
+          name: item.name,
+          plateNumber: item.plateNumber,
+          options: item.options.map((option) => option.optionName),
+          notes: item.notes,
+        })),
+        footer: settings.restaurant.kotFooter,
+      })
+      const stationConfig = settings.stations[ticket.station]
+      await client.query(
+        `INSERT INTO pos_print_jobs (order_id, ticket_id, station, job_type, status, copies, paper_width, payload, created_at)
+         VALUES ($1,$2,$3,'kot','pending',$4,$5,$6::jsonb,$7)`,
+        [order.id, ticket.id, ticket.station, Math.max(1, stationConfig.copies || 1), stationConfig.paperWidth || 80, JSON.stringify(payload), now],
+      )
+      await client.query(
+        'INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)',
+        [order.id, 'reprint', `${stationLabel} ticket ${ticket.ticket_number} re-sent to printer by ${actor.name}`, now],
+      )
+    } else {
+      if (action === 'prepare') {
+        if (ticket.status !== 'queued') throw new BadRequestError('This ticket has already been started.')
+        await client.query(
+          "UPDATE pos_order_tickets SET status = 'preparing', started_at = $1 WHERE id = $2",
+          [now, ticketId],
+        )
+      } else if (action === 'ready') {
+        if (!['queued', 'preparing'].includes(ticket.status)) throw new BadRequestError('This ticket is already ready.')
+        await client.query(
+          "UPDATE pos_order_tickets SET status = 'ready', started_at = COALESCE(started_at, $1), ready_at = $1 WHERE id = $2",
+          [now, ticketId],
+        )
+      } else if (action === 'serve') {
+        if (!['ready', 'queued', 'preparing'].includes(ticket.status)) throw new BadRequestError('This ticket has already been served.')
+        await client.query(
+          "UPDATE pos_order_tickets SET status = 'served', started_at = COALESCE(started_at, $1), ready_at = COALESCE(ready_at, $1), served_at = $1 WHERE id = $2",
+          [now, ticketId],
+        )
+      }
+
+      await client.query(
+        'INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)',
+        [
+          ticket.order_id,
+          `ticket_${action}`,
+          `${ticket.station === 'kitchen' ? 'Kitchen' : 'Bar'} ticket ${ticket.ticket_number} — ${action} by ${actor.name}`,
+          now,
+        ],
+      )
+      await recomputeOrderStatus(client as unknown as Db, ticket.order_id)
+    }
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
   }
 
-  if (action === 'reprint') {
-    const order = await getOrderById(ticket.order_id)
-    if (!order) throw new BadRequestError('Order not found.')
-    const stationItems = order.items.filter((item) => item.station === ticket.station)
-    const stationLabel = ticket.station === 'kitchen' ? 'KITCHEN' : 'BAR'
-    const payload = buildKotPayload({
-      settings,
-      orderNumber: order.orderNumber,
-      orderType: order.orderType,
-      tableLabel: order.tableLabel,
-      guestName: order.guestName,
-      staffName: order.staffName,
-      createdAt: order.createdAt,
-      ticketNumber: ticket.ticket_number,
-      stationLabel,
-      items: stationItems.map((item) => ({
-        quantity: item.quantity,
-        name: item.name,
-        plateNumber: item.plateNumber,
-        options: item.options.map((option) => option.optionName),
-        notes: item.notes,
-      })),
-      footer: settings.restaurant.kotFooter,
-    })
-    const stationConfig = settings.stations[ticket.station]
-    await posPool.query(
-      `INSERT INTO pos_print_jobs (order_id, ticket_id, station, job_type, status, copies, paper_width, payload, created_at)
-       VALUES ($1,$2,$3,'kot','pending',$4,$5,$6::jsonb,now())`,
-      [order.id, ticket.id, ticket.station, Math.max(1, stationConfig.copies || 1), stationConfig.paperWidth || 80, JSON.stringify(payload)],
-    )
-    await posPool.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,now())', [
-      order.id,
-      'reprint',
-      `${stationLabel} ticket ${ticket.ticket_number} re-sent to printer`,
-    ])
-    return (await getOrderById(order.id))!
-  }
-
-  const now = new Date()
-  if (action === 'prepare') {
-    if (ticket.status !== 'queued') throw new BadRequestError('This ticket has already been started.')
-    await posPool.query(
-      "UPDATE pos_order_tickets SET status = 'preparing', started_at = $1 WHERE id = $2",
-      [now, ticketId],
-    )
-  } else if (action === 'ready') {
-    if (!['queued', 'preparing'].includes(ticket.status)) throw new BadRequestError('This ticket is already ready.')
-    await posPool.query(
-      "UPDATE pos_order_tickets SET status = 'ready', started_at = COALESCE(started_at, $1), ready_at = $1 WHERE id = $2",
-      [now, ticketId],
-    )
-  } else if (action === 'serve') {
-    if (!['ready', 'queued', 'preparing'].includes(ticket.status)) throw new BadRequestError('This ticket has already been served.')
-    await posPool.query(
-      "UPDATE pos_order_tickets SET status = 'served', started_at = COALESCE(started_at, $1), ready_at = COALESCE(ready_at, $1), served_at = $1 WHERE id = $2",
-      [now, ticketId],
-    )
-  }
-
-  await posPool.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)', [
-    ticket.order_id,
-    `ticket_${action}`,
-    `${ticket.station === 'kitchen' ? 'Kitchen' : 'Bar'} ticket ${ticket.ticket_number} — ${action}`,
-    now,
-  ])
-  await recomputeOrderStatus(posPool, ticket.order_id)
-  return (await getOrderById(ticket.order_id))!
+  return getOrderById(orderId)
 }
 
 export async function payOrder(
@@ -1026,32 +1098,69 @@ export async function cancelOrder(orderId: number, reason: string, actor: Actor)
   } else if (!FLOOR_ROLES.includes(actor.role)) {
     throw new BadRequestError('You cannot void this order.')
   }
-  const orderResult = await posPool.query<OrderRow>('SELECT * FROM pos_orders WHERE id = $1 FOR UPDATE', [orderId])
-  const order = orderResult.rows[0]
-  if (!order) throw new BadRequestError('Order not found.')
-  if (order.status === 'cancelled') return (await getOrderById(orderId))!
-  if (order.status === 'completed') throw new BadRequestError('Completed orders cannot be voided.')
 
-  const now = new Date()
-  const paymentStatus: PaymentStatus = order.payment_status === 'paid' ? 'refunded' : order.payment_status
-  await posPool.query(
-    "UPDATE pos_orders SET status = 'cancelled', payment_status = $1, cancelled_at = $2, updated_at = $2 WHERE id = $3",
-    [paymentStatus, now, orderId],
-  )
-  await posPool.query("UPDATE pos_order_tickets SET status = 'cancelled' WHERE order_id = $1", [orderId])
-  if (order.payment_status === 'paid') {
-    await posPool.query(
-      "UPDATE pos_order_payments SET status = 'refunded' WHERE order_id = $1 AND status = 'captured'",
+  const normalizedReason = reason.trim().slice(0, 200)
+  if (normalizedReason.length < 3) throw new BadRequestError('Enter a reason for voiding this order.')
+
+  const client = await posPool.connect()
+  try {
+    await client.query('BEGIN')
+    const orderResult = await client.query<OrderRow>(
+      'SELECT * FROM pos_orders WHERE id = $1 FOR UPDATE',
       [orderId],
     )
+    const order = orderResult.rows[0]
+    if (!order) throw new BadRequestError('Order not found.')
+    if (order.status === 'cancelled') {
+      await client.query('COMMIT')
+      return (await getOrderById(orderId))!
+    }
+    if (order.status === 'completed') throw new BadRequestError('Completed orders cannot be voided.')
+
+    const now = new Date()
+    // A void is not proof that money was returned. Keep captured payments intact;
+    // any real refund must be recorded as its own approved, auditable operation.
+    await client.query(
+      "UPDATE pos_orders SET status = 'cancelled', cancelled_at = $1, updated_at = $1 WHERE id = $2",
+      [now, orderId],
+    )
+    await client.query(
+      "UPDATE pos_order_tickets SET status = 'cancelled' WHERE order_id = $1 AND status <> 'cancelled'",
+      [orderId],
+    )
+
+    const reservation = await client.query<{
+      metadata: { items?: { menuItemId: number; quantity: number }[] }
+    }>(
+      `SELECT metadata FROM pos_audit_log
+        WHERE action = 'inventory.stock_reserved' AND entity_type = 'order' AND entity_id = $1
+        ORDER BY id DESC LIMIT 1`,
+      [String(orderId)],
+    )
+    for (const item of reservation.rows[0]?.metadata?.items ?? []) {
+      if (!Number.isSafeInteger(item.menuItemId) || !Number.isSafeInteger(item.quantity) || item.quantity < 1) continue
+      await client.query(
+        `UPDATE pos_menu_items SET stock = stock + $1, updated_at = now()
+          WHERE id = $2 AND track_stock = true AND stock IS NOT NULL`,
+        [item.quantity, item.menuItemId],
+      )
+    }
+
+    const paymentNote = order.payment_status === 'paid'
+      ? ' Payment remains recorded as captured; process and record any customer refund separately.'
+      : ''
+    await client.query(
+      'INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)',
+      [orderId, 'cancelled', `Voided by ${actor.name}: ${normalizedReason}.${paymentNote}`, now],
+    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
   }
-  await posPool.query('INSERT INTO pos_order_events (order_id, status, note, created_at) VALUES ($1,$2,$3,$4)', [
-    orderId,
-    'cancelled',
-    reason.trim() ? `Voided: ${reason.trim().slice(0, 200)}` : 'Order voided',
-    now,
-  ])
-  return (await getOrderById(orderId))!
+  return getOrderById(orderId)
 }
 
 export interface PrintJobView {
@@ -1097,17 +1206,42 @@ export async function listPrintJobs(station: Station | 'cashier' | 'all' = 'all'
   return result.rows.map(mapPrintJob)
 }
 
-export async function markPrintJobPrinted(jobId: number): Promise<PrintJobView | null> {
-  const result = await posPool.query<PrintJobRow>(
-    "UPDATE pos_print_jobs SET status = 'printed', printed_at = now() WHERE id = $1 RETURNING *",
+export async function markPrintJobPrinted(jobId: number, actorRole: StaffRole): Promise<PrintJobView | null> {
+  const current = await posPool.query<PrintJobRow>(
+    'SELECT * FROM pos_print_jobs WHERE id = $1 LIMIT 1',
     [jobId],
   )
-  const row = result.rows[0]
-  if (!row) return null
-  if (row.ticket_id) {
-    await posPool.query('UPDATE pos_order_tickets SET printed_at = COALESCE(printed_at, now()) WHERE id = $1', [row.ticket_id])
+  const existing = current.rows[0]
+  if (!existing) return null
+  if (!MANAGEMENT_ROLES.includes(actorRole) && actorRole !== existing.station) {
+    throw new BadRequestError('You cannot acknowledge a print job for another station.')
   }
-  return mapPrintJob(row)
+  if (existing.status === 'printed') return mapPrintJob(existing)
+
+  const client = await posPool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await client.query<PrintJobRow>(
+      "UPDATE pos_print_jobs SET status = 'printed', printed_at = now() WHERE id = $1 AND status = 'pending' RETURNING *",
+      [jobId],
+    )
+    const row = result.rows[0]
+    if (!row) {
+      const latest = await client.query<PrintJobRow>('SELECT * FROM pos_print_jobs WHERE id = $1 LIMIT 1', [jobId])
+      await client.query('COMMIT')
+      return latest.rows[0] ? mapPrintJob(latest.rows[0]) : null
+    }
+    if (row.ticket_id) {
+      await client.query('UPDATE pos_order_tickets SET printed_at = COALESCE(printed_at, now()) WHERE id = $1', [row.ticket_id])
+    }
+    await client.query('COMMIT')
+    return mapPrintJob(row)
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
 export async function queueReceiptJob(orderId: number): Promise<void> {

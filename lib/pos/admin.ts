@@ -333,17 +333,18 @@ export async function createStaff(
            VALUES ($1,$2,'credential',$3,$4,$5,$5)`,
           [randomBytes(16).toString('hex'), userId, userId, hashed, now],
         )
-        await client.query(
-          `INSERT INTO staff_profiles (user_id, staff_code, role, status, phone, pin_hash, pin_updated_at, created_at, updated_at)
-           VALUES ($1,$2,$3,'active',$4,$5,$6,$6,$6)`,
-          [userId, staffCode, input.role, input.phone.trim(), hashPin(input.pin), now],
-        )
         const activeBranch = await client.query<{ id: number; restaurant_id: number }>(
           `SELECT id, restaurant_id FROM pos_branches
             WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint AND status = 'active'`,
         )
         const branch = activeBranch.rows[0]
         if (!branch) throw new BadRequestError('Select an active branch before adding staff.')
+        await client.query(
+          `INSERT INTO staff_profiles
+           (user_id, staff_code, role, status, phone, pin_hash, pin_updated_at, restaurant_id, branch_id, created_at, updated_at)
+           VALUES ($1,$2,$3,'active',$4,$5,$6,$7,$8,$6,$6)`,
+          [userId, staffCode, input.role, input.phone.trim(), hashPin(input.pin), now, branch.restaurant_id, branch.id],
+        )
         await client.query(
           `INSERT INTO pos_restaurant_memberships (restaurant_id, user_id, role, status)
            VALUES ($1, $2, $3, 'active')`,
@@ -388,12 +389,23 @@ export interface StaffUpdateInput {
 
 export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole, actorUserId: string): Promise<void> {
   if (!BACK_OFFICE_ROLES.includes(actorRole)) throw new BadRequestError('You cannot edit staff.')
-  const result = await posPool.query<StaffQueryRow>(
-    `SELECT sp.*, u.name, u.email FROM staff_profiles sp JOIN "user" u ON u.id = sp.user_id WHERE sp.id = $1`,
+  const result = await posPool.query<StaffQueryRow & { owner_user_id: string | null }>(
+    `SELECT sp.*, u.name, u.email, r.owner_user_id
+       FROM staff_profiles sp
+       JOIN "user" u ON u.id = sp.user_id
+       JOIN pos_restaurants r ON r.id = sp.restaurant_id
+      WHERE sp.id = $1
+        AND sp.restaurant_id = (
+          SELECT restaurant_id FROM pos_branches
+           WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint
+        )`,
     [input.id],
   )
   const target = result.rows[0]
   if (!target) throw new BadRequestError('Staff member not found.')
+  if (target.user_id === target.owner_user_id && target.user_id !== actorUserId) {
+    throw new BadRequestError('The restaurant owner account cannot be changed by another staff member.')
+  }
   if (target.user_id === actorUserId) {
     if (input.role && input.role !== target.role) throw new BadRequestError('You cannot change your own role.')
     if (input.status && input.status !== target.status) throw new BadRequestError('You cannot change your own account status.')
@@ -456,6 +468,22 @@ export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole,
         [input.role ?? null, input.status === 'suspended' ? 'suspended' : input.status === 'active' ? 'active' : null, target.user_id],
       )
     }
+    if (input.role !== undefined) {
+      const canManage = input.role === 'manager'
+      await client.query(
+        `UPDATE pos_branch_memberships
+            SET can_manage_staff = $1, can_manage_menu = $1, can_manage_reports = $1
+          WHERE user_id = $2
+            AND branch_id IN (
+              SELECT id FROM pos_branches
+               WHERE restaurant_id = (
+                 SELECT restaurant_id FROM pos_branches
+                  WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint
+               )
+            )`,
+        [canManage, target.user_id],
+      )
+    }
     await client.query('COMMIT')
   } catch (error) {
     await client.query('ROLLBACK')
@@ -466,16 +494,69 @@ export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole,
   }
 }
 
-export async function removeStaff(id: number, actorUserId: string): Promise<void> {
-  const result = await posPool.query<{ user_id: string }>('SELECT user_id FROM staff_profiles WHERE id = $1', [id])
-  const row = result.rows[0]
-  if (!row) return
-  if (row.user_id === actorUserId) throw new BadRequestError('You cannot remove your own account.')
-  await posPool.query('UPDATE staff_profiles SET status = $1, updated_at = now() WHERE id = $2', ['suspended', id])
-  await posPool.query(
-    `UPDATE pos_restaurant_memberships SET status = 'suspended', updated_at = now() WHERE user_id = $1`,
-    [row.user_id],
-  )
+export async function removeStaff(id: number, actorUserId: string, actorRole: StaffRole): Promise<void> {
+  if (!BACK_OFFICE_ROLES.includes(actorRole)) throw new BadRequestError('You cannot remove staff.')
+  const client = await posPool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await client.query<{
+      user_id: string
+      role: StaffRole
+      restaurant_id: number
+      owner_user_id: string | null
+      actor_name: string
+    }>(
+      `SELECT sp.user_id, sp.role, sp.restaurant_id, r.owner_user_id, actor.name AS actor_name
+         FROM staff_profiles sp
+         JOIN pos_restaurants r ON r.id = sp.restaurant_id
+         JOIN "user" actor ON actor.id = $2
+        WHERE sp.id = $1
+          AND sp.restaurant_id = (
+            SELECT restaurant_id FROM pos_branches
+             WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint
+          )
+        FOR UPDATE OF sp`,
+      [id, actorUserId],
+    )
+    const row = result.rows[0]
+    if (!row) throw new BadRequestError('Staff member not found in this restaurant.')
+    if (row.user_id === actorUserId) throw new BadRequestError('You cannot remove your own account.')
+    if (row.user_id === row.owner_user_id) throw new BadRequestError('The restaurant owner cannot be removed.')
+    if (actorRole === 'manager' && !ASSIGNABLE_BY_MANAGER.includes(row.role)) {
+      throw new BadRequestError('Only an admin or director can remove management accounts.')
+    }
+
+    await client.query(
+      `UPDATE staff_profiles SET status = 'suspended', updated_at = now()
+        WHERE id = $1 AND restaurant_id = $2`,
+      [id, row.restaurant_id],
+    )
+    await client.query(
+      `UPDATE pos_restaurant_memberships SET status = 'suspended', updated_at = now()
+        WHERE user_id = $1 AND restaurant_id = $2`,
+      [row.user_id, row.restaurant_id],
+    )
+    await client.query(
+      `UPDATE pos_branch_memberships
+          SET can_manage_staff = false, can_manage_menu = false, can_manage_reports = false
+        WHERE user_id = $1
+          AND branch_id IN (SELECT id FROM pos_branches WHERE restaurant_id = $2)`,
+      [row.user_id, row.restaurant_id],
+    )
+    await client.query(
+      `INSERT INTO pos_audit_log
+       (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
+       VALUES ($1, NULLIF(current_setting('app.branch_id', true), '')::bigint, $2, $3,
+               'staff.suspended', 'staff', $4, $5::jsonb)`,
+      [row.restaurant_id, actorUserId, row.actor_name, row.user_id, JSON.stringify({ staffRole: row.role })],
+    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
 }
 
 interface DeviceRow {
@@ -582,31 +663,31 @@ export async function getTodayReport(): Promise<ReportSummary> {
     posPool.query<{ method: string; count: number; total: number }>(
       `SELECT COALESCE(payment_method, 'unpaid') AS method, count(*)::int AS count, COALESCE(sum(total_naira), 0)::int AS total
          FROM pos_orders
-        WHERE created_at >= date_trunc('day', now()) AND payment_status = 'paid'
+        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND payment_status = 'paid'
         GROUP BY 1 ORDER BY total DESC`,
     ),
     posPool.query<{ station: string; quantity: number; total: number }>(
       `SELECT i.station, COALESCE(sum(i.quantity), 0)::int AS quantity, COALESCE(sum(i.line_total_naira), 0)::int AS total
          FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
-        WHERE o.created_at >= date_trunc('day', now()) AND o.payment_status = 'paid'
+        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.payment_status = 'paid'
         GROUP BY i.station`,
     ),
     posPool.query<{ name: string; quantity: number; total: number }>(
       `SELECT i.name, sum(i.quantity)::int AS quantity, sum(i.line_total_naira)::int AS total
          FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
-        WHERE o.created_at >= date_trunc('day', now()) AND o.payment_status = 'paid'
+        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.payment_status = 'paid'
         GROUP BY i.name ORDER BY quantity DESC LIMIT 6`,
     ),
     posPool.query<{ staff_name: string; orders: number; total: number }>(
       `SELECT COALESCE(staff_name, 'Unassigned') AS staff_name, count(*)::int AS orders, COALESCE(sum(total_naira), 0)::int AS total
          FROM pos_orders
-        WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'
+        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled'
         GROUP BY 1 ORDER BY total DESC LIMIT 8`,
     ),
     posPool.query<{ hour: number; orders: number; total: number }>(
       `SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Africa/Lagos')::int AS hour, count(*)::int AS orders, COALESCE(sum(total_naira), 0)::int AS total
          FROM pos_orders
-        WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'
+        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled'
         GROUP BY 1 ORDER BY 1`,
     ),
   ])
@@ -633,7 +714,7 @@ export interface SalesHistoryReport { startDate: string; endDate: string; orderC
 export async function getSalesHistory(startDate: string, endDate: string): Promise<SalesHistoryReport> {
  const range = `created_at >= ($1::date::timestamp AT TIME ZONE 'Africa/Lagos') AND created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos')`;
  const [summary, staff, orders] = await Promise.all([
-  posPool.query<any>(`SELECT count(*)::int orders, count(*) FILTER (WHERE payment_status='paid')::int paid, COALESCE(sum(total_naira) FILTER (WHERE payment_status='paid'),0)::int revenue, COALESCE(sum(total_naira) FILTER (WHERE payment_status='unpaid' AND status<>'cancelled'),0)::int unpaid FROM pos_orders WHERE ${range}`,[startDate,endDate]),
+  posPool.query<any>(`SELECT count(*)::int orders, count(*) FILTER (WHERE payment_status='paid' AND status<>'cancelled')::int paid, COALESCE(sum(total_naira) FILTER (WHERE payment_status='paid' AND status<>'cancelled'),0)::int revenue, COALESCE(sum(total_naira) FILTER (WHERE payment_status='unpaid' AND status<>'cancelled'),0)::int unpaid FROM pos_orders WHERE ${range}`,[startDate,endDate]),
   posPool.query<any>(`SELECT COALESCE(staff_name,'Unassigned') staff_name,count(*)::int orders,count(*) FILTER (WHERE payment_status='paid')::int paid_orders,COALESCE(sum(total_naira) FILTER (WHERE payment_status='paid'),0)::int total FROM pos_orders WHERE ${range} AND status<>'cancelled' GROUP BY 1 ORDER BY total DESC`,[startDate,endDate]),
   posPool.query<any>(`SELECT o.id,o.order_number,COALESCE(o.staff_name,'Unassigned') staff_name,o.guest_name,o.created_at,o.status,o.payment_status,o.payment_method,o.total_naira,COALESCE((SELECT string_agg(i.name || ' ×' || i.quantity::text, ', ' ORDER BY i.sort_order, i.menu_item_id) FROM pos_order_items i WHERE i.order_id=o.id),'') items FROM pos_orders o WHERE o.created_at >= ($1::date::timestamp AT TIME ZONE 'Africa/Lagos') AND o.created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos') ORDER BY o.created_at DESC LIMIT 500`,[startDate,endDate])
  ]); const t=summary.rows[0];

@@ -1,16 +1,20 @@
 import { NextResponse } from 'next/server'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
 import { applyTicketAction, listStationOrders, type TicketAction } from '@/lib/pos/orders'
-import { requireApiStaff } from '@/lib/pos/session'
+import { ApiAuthError, requireApiStaff } from '@/lib/pos/session'
+import { MANAGEMENT_ROLES } from '@/lib/pos/types'
 import { getPosSettings } from '@/lib/pos/settings'
 
 const ACTIONS: TicketAction[] = ['prepare', 'ready', 'serve', 'reprint']
 
 export async function GET(request: Request) {
   try {
-    await requireApiStaff()
+    const { context } = await requireApiStaff()
     const station = new URL(request.url).searchParams.get('station')
     if (station !== 'kitchen' && station !== 'bar') throw new BadRequestError('Choose a station.')
+    if (!MANAGEMENT_ROLES.includes(context.actualRole) && context.actualRole !== station) {
+      throw new ApiAuthError('You cannot access another station’s tickets.', 403)
+    }
     const settings = await getPosSettings()
     const config = settings.stations[station]
     if (!config.enabled || config.mode === 'printer') return NextResponse.json({ orders: [] })

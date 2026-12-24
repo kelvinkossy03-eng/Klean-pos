@@ -243,6 +243,10 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
     if (syncingRef.current) return
     const pending = loadQueue(session.branchId)
     if (pending.length === 0) return
+    // Orders queued by another staff member stay on this shared terminal until
+    // that same account signs back in. Do not silently attribute them to a new user.
+    const eligible = pending.filter((entry) => !entry.createdByUserId || entry.createdByUserId === session.user.id)
+    if (eligible.length === 0) return
     syncingRef.current = true
     setSyncing(true)
     try {
@@ -250,12 +254,20 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
         orders: PosOrder[]
         skipped: string[]
         failed: { clientId: string; error: string }[]
-      }>('/api/pos/orders', 'POST', { orders: pending.map((entry) => entry.input) })
+      }>('/api/pos/orders', 'POST', { orders: eligible.map((entry) => entry.input) })
+      const acknowledgedIds = new Set([
+        ...result.orders.map((order) => order.clientId),
+        ...result.skipped,
+      ])
       const failedIds = new Set(result.failed.map((failure) => failure.clientId))
-      const remaining = pending.filter((entry) => failedIds.has(entry.input.clientId))
+      // Only remove queue entries explicitly acknowledged as created/already present.
+      // An omitted response, partial batch, or transport failure remains recoverable.
+      const remaining = pending.filter(
+        (entry) => !acknowledgedIds.has(entry.input.clientId) || failedIds.has(entry.input.clientId),
+      )
       saveQueue(remaining, session.branchId)
       setQueue(remaining)
-      const synced = pending.length - remaining.length
+      const synced = eligible.filter((entry) => acknowledgedIds.has(entry.input.clientId) && !failedIds.has(entry.input.clientId)).length
       if (synced > 0) {
         notify(`${synced} offline order${synced === 1 ? '' : 's'} synced`, 'success')
         void mutate()
@@ -269,7 +281,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       syncingRef.current = false
       setSyncing(false)
     }
-  }, [mutate, notify, session.branchId])
+  }, [mutate, notify, session.branchId, session.user.id])
 
   useEffect(() => {
     setOnline(typeof navigator === 'undefined' ? true : navigator.onLine)
@@ -387,12 +399,16 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
             : draft.guestName || (draft.orderType === 'delivery' ? 'Delivery' : 'Takeaway'),
         totalNaira,
         lines,
+        createdByUserId: session.user.id,
       }
-      setQueue((current) => {
-        const next = [...current, queued]
-        saveQueue(next, session.branchId)
-        return next
-      })
+      const nextQueue = [...loadQueue(session.branchId), queued]
+      if (!saveQueue(nextQueue, session.branchId)) {
+        return {
+          ok: false,
+          error: 'This device could not save the offline order safely. Free device storage or reconnect before taking this order again.',
+        }
+      }
+      setQueue(nextQueue)
       return { ok: true, queued: true, orderNumber }
     },
     [mutate, online, session.branchId, session.pairedDevice?.id],

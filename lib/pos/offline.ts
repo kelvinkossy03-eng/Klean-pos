@@ -42,21 +42,25 @@ export function loadCatalogSnapshot(branchId?: number): PosCatalog | null {
   }
 }
 
-/** Drops cached pages and menu data on sign out so the next person on a shared device starts clean. */
+/** Clears cached application/catalog data without ever deleting unsynchronized orders. */
 export async function clearOfflineShell(): Promise<void> {
   if (typeof window === 'undefined') return
   try {
     if ('caches' in window) {
       const keys = await window.caches.keys()
       await Promise.all(
-        keys.filter((key) => key.startsWith('idera-pos-')).map((key) => window.caches.delete(key)),
+        keys
+          .filter((key) => key.startsWith('idera-pos-') || key.startsWith('klean-pos-'))
+          .map((key) => window.caches.delete(key)),
       )
     }
+    // Offline orders are durable business records. Keep STORAGE_KEY entries across
+    // sign-out and auto-lock; remove them only after server acknowledgement.
     for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith(CATALOG_KEY) || key.startsWith(STORAGE_KEY)) window.localStorage.removeItem(key)
+      if (key.startsWith(CATALOG_KEY)) window.localStorage.removeItem(key)
     }
   } catch {
-    // Cache storage can be unavailable in private mode; signing out still succeeds.
+    // Cache storage can be unavailable in private mode; pending orders remain untouched.
   }
 }
 
@@ -72,6 +76,8 @@ export interface QueuedOrder {
   label: string
   totalNaira: number
   lines: QueuedOrderLine[]
+  /** Prevent a different staff login on a shared device from syncing this order as its creator. */
+  createdByUserId?: string
 }
 
 export function loadQueue(branchId?: number): QueuedOrder[] {
@@ -88,14 +94,16 @@ export function loadQueue(branchId?: number): QueuedOrder[] {
   }
 }
 
-export function saveQueue(queue: QueuedOrder[], branchId?: number): void {
-  if (typeof window === 'undefined') return
+export function saveQueue(queue: QueuedOrder[], branchId?: number): boolean {
+  if (typeof window === 'undefined') return false
   try {
     const scopedKey = branchStorageKey(STORAGE_KEY, branchId)
     if (queue.length === 0) window.localStorage.removeItem(scopedKey)
     else window.localStorage.setItem(scopedKey, JSON.stringify(queue))
+    return true
   } catch {
-    // Storage can be full or blocked; the queue still lives in memory for this session.
+    // Do not report an offline order as safely queued when durable local storage failed.
+    return false
   }
 }
 
