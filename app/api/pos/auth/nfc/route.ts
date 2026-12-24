@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       : ''
     const pin = typeof body.pin === 'string' ? body.pin.trim() : ''
     if (uid.length < 4) throw new BadRequestError('Tap or enter a valid NFC card UID.')
-    if (!/^\\d{4,6}$/.test(pin)) throw new BadRequestError('Enter your 4 to 6 digit staff PIN to verify this card.')
+    if (!/^\d{4,6}$/.test(pin)) throw new BadRequestError('Enter your 4 to 6 digit staff PIN to verify this card.')
 
     const device = await getPairedDevice()
     if (!device?.branchId || !device.restaurantId) {
