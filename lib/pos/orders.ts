@@ -1160,7 +1160,7 @@ export async function cancelOrder(orderId: number, reason: string, actor: Actor)
   } finally {
     client.release()
   }
-  return getOrderById(orderId)
+  return (await getOrderById(orderId))!
 }
 
 export interface PrintJobView {
