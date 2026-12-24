@@ -577,7 +577,7 @@ export async function getTodayReport(): Promise<ReportSummary> {
               COALESCE(sum(total_naira) FILTER (WHERE payment_status = 'unpaid' AND status NOT IN ('cancelled')), 0)::int AS unpaid,
               count(*) FILTER (WHERE status NOT IN ('completed','cancelled'))::int AS open
          FROM pos_orders
-        WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'`,
+        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled'`,
     ),
     posPool.query<{ method: string; count: number; total: number }>(
       `SELECT COALESCE(payment_method, 'unpaid') AS method, count(*)::int AS count, COALESCE(sum(total_naira), 0)::int AS total
@@ -604,7 +604,7 @@ export async function getTodayReport(): Promise<ReportSummary> {
         GROUP BY 1 ORDER BY total DESC LIMIT 8`,
     ),
     posPool.query<{ hour: number; orders: number; total: number }>(
-      `SELECT EXTRACT(HOUR FROM created_at)::int AS hour, count(*)::int AS orders, COALESCE(sum(total_naira), 0)::int AS total
+      `SELECT EXTRACT(HOUR FROM created_at AT TIME ZONE 'Africa/Lagos')::int AS hour, count(*)::int AS orders, COALESCE(sum(total_naira), 0)::int AS total
          FROM pos_orders
         WHERE created_at >= date_trunc('day', now()) AND status <> 'cancelled'
         GROUP BY 1 ORDER BY 1`,
@@ -627,6 +627,18 @@ export async function getTodayReport(): Promise<ReportSummary> {
   }
 }
 
+
+export interface SalesHistoryReport { startDate: string; endDate: string; orderCount: number; paidCount: number; revenueNaira: number; unpaidNaira: number; staffSales: { staffName: string; orders: number; paidOrders: number; totalNaira: number }[]; orders: { id: number; orderNumber: string; staffName: string; guestName: string | null; createdAt: string; status: string; paymentStatus: string; paymentMethod: string | null; totalNaira: number; items: string }[] }
+
+export async function getSalesHistory(startDate: string, endDate: string): Promise<SalesHistoryReport> {
+ const range = `created_at >= ($1::date::timestamp AT TIME ZONE 'Africa/Lagos') AND created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos')`;
+ const [summary, staff, orders] = await Promise.all([
+  posPool.query<any>(`SELECT count(*)::int orders, count(*) FILTER (WHERE payment_status='paid')::int paid, COALESCE(sum(total_naira) FILTER (WHERE payment_status='paid'),0)::int revenue, COALESCE(sum(total_naira) FILTER (WHERE payment_status='unpaid' AND status<>'cancelled'),0)::int unpaid FROM pos_orders WHERE ${range}`,[startDate,endDate]),
+  posPool.query<any>(`SELECT COALESCE(staff_name,'Unassigned') staff_name,count(*)::int orders,count(*) FILTER (WHERE payment_status='paid')::int paid_orders,COALESCE(sum(total_naira) FILTER (WHERE payment_status='paid'),0)::int total FROM pos_orders WHERE ${range} AND status<>'cancelled' GROUP BY 1 ORDER BY total DESC`,[startDate,endDate]),
+  posPool.query<any>(`SELECT o.id,o.order_number,COALESCE(o.staff_name,'Unassigned') staff_name,o.guest_name,o.created_at,o.status,o.payment_status,o.payment_method,o.total_naira,COALESCE((SELECT string_agg(i.name || ' ×' || i.quantity::text, ', ' ORDER BY i.sort_order, i.menu_item_id) FROM pos_order_items i WHERE i.order_id=o.id),'') items FROM pos_orders o WHERE o.created_at >= ($1::date::timestamp AT TIME ZONE 'Africa/Lagos') AND o.created_at < (($2::date + 1)::timestamp AT TIME ZONE 'Africa/Lagos') ORDER BY o.created_at DESC LIMIT 500`,[startDate,endDate])
+ ]); const t=summary.rows[0];
+ return {startDate,endDate,orderCount:t.orders,paidCount:t.paid,revenueNaira:t.revenue,unpaidNaira:t.unpaid,staffSales:staff.rows.map((r:any)=>({staffName:r.staff_name,orders:r.orders,paidOrders:r.paid_orders,totalNaira:r.total})),orders:orders.rows.map((r:any)=>({id:r.id,orderNumber:r.order_number,staffName:r.staff_name,guestName:r.guest_name,createdAt:new Date(r.created_at).toISOString(),status:r.status,paymentStatus:r.payment_status,paymentMethod:r.payment_method,totalNaira:Number(r.total_naira),items:r.items}))};
+}
 
 export interface ConsolidatedBranchReport {
   branchId: number
@@ -673,7 +685,7 @@ export async function getRestaurantTodayReport(restaurantId: number): Promise<Co
        LEFT JOIN pos_orders o
          ON o.branch_id=b.id
         AND o.restaurant_id=b.restaurant_id
-        AND o.created_at >= date_trunc('day', now())
+        AND o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos')
       WHERE b.restaurant_id=$1 AND b.status='active'
       GROUP BY b.id,b.name
       ORDER BY b.name`,

@@ -8,6 +8,7 @@ import {
   deleteMenuItem,
   deleteTable,
   getTodayReport,
+  getSalesHistory,
   getRestaurantTodayReport,
   listDevices,
   listStaff,
@@ -31,6 +32,16 @@ export async function GET(request: Request) {
     if (resource === 'staff') return NextResponse.json({ staff: await listStaff() })
     if (resource === 'devices') return NextResponse.json({ devices: await listDevices() })
     if (resource === 'report') return NextResponse.json({ report: await getTodayReport() })
+    if (resource === 'sales-history') {
+      const params = new URL(request.url).searchParams
+      const start = params.get('start') ?? ''
+      const end = params.get('end') ?? ''
+      const pattern = /^\d{4}-\d{2}-\d{2}$/
+      if (!pattern.test(start) || !pattern.test(end) || start > end) throw new BadRequestError('Choose a valid start and end date.')
+      const days = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000
+      if (!Number.isFinite(days) || days > 366) throw new BadRequestError('Choose a date range of 366 days or less.')
+      return NextResponse.json({ report: await getSalesHistory(start, end) })
+    }
     if (resource === 'consolidated-report') {
       if (context.actualRole !== 'admin' && context.actualRole !== 'director') {
         throw new BadRequestError('Only the restaurant owner or director can view consolidated branch reports.')
@@ -170,7 +181,7 @@ export async function POST(request: Request) {
       }
       case 'staff.remove': {
         const { id } = idSchema.parse(body.payload)
-        await removeStaff(id, context.user.id)
+        await removeStaff(id, context.user.id, context.actualRole)
         return NextResponse.json({ staff: await listStaff() })
       }
       case 'device.create': {
