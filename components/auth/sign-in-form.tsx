@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, Loader2, Mail, Nfc, Users } from 'lucide-react'
 import { authClient } from '@/lib/auth-client'
 import type { DeviceMode } from '@/lib/pos/types'
@@ -59,7 +58,6 @@ export function SignInForm({
   deviceName,
   locked = false,
 }: SignInFormProps) {
-  const router = useRouter()
   const tabs: { id: Tab; label: string; icon: typeof Mail }[] = [
     { id: 'password', label: 'Email', icon: Mail },
     ...(canUsePin ? [{ id: 'pin' as Tab, label: 'Staff PIN', icon: KeyRound }] : []),
@@ -108,9 +106,11 @@ export function SignInForm({
     }
   }, [gridMode, tab, terminalStaff])
 
-  async function afterSignIn() {
-    router.push('/dashboard')
-    router.refresh()
+  function afterSignIn() {
+    // Wait until the auth request has completed, then perform a full document
+    // navigation so the browser sends the newly-set session cookie on the
+    // dashboard request. A client router refresh can race cookie persistence.
+    window.location.replace('/dashboard')
   }
 
   async function signInWithCard(uid: string, pinValue: string) {
