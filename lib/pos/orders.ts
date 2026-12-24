@@ -1212,7 +1212,7 @@ export async function refundOrder(
 
     const now = new Date()
     await client.query(
-      "UPDATE pos_order_payments SET status = 'refunded', notes = concat(notes, CASE WHEN notes = '' THEN '' ELSE E'\\n' END, $2) WHERE order_id = $1 AND status = 'captured'",
+      "UPDATE pos_order_payments SET status = 'refunded', notes = concat(notes, CASE WHEN notes = '' THEN '' ELSE chr(10) END, $2) WHERE order_id = $1 AND status = 'captured'",
       [orderId, `Refund reference: ${normalizedReference}. Recorded by ${actor.name}.`],
     )
     await client.query("UPDATE pos_orders SET payment_status = 'refunded', updated_at = $1 WHERE id = $2", [now, orderId])
