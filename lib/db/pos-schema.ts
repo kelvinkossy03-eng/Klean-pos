@@ -161,6 +161,8 @@ export const staffProfiles = pgTable(
   {
     id: serial('id').primaryKey(),
     userId: text('user_id').notNull(),
+    restaurantId: bigint('restaurant_id', { mode: 'number' }),
+    branchId: bigint('branch_id', { mode: 'number' }),
     staffCode: text('staff_code').notNull(),
     role: text('role').$type<StaffRole>().notNull().default('waiter'),
     requestedRole: text('requested_role').$type<StaffRole | null>(),
@@ -181,6 +183,8 @@ export const staffProfiles = pgTable(
 
 export const posCategories = pgTable('pos_categories', {
   id: serial('id').primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
   stationDefault: text('station_default').$type<Station>().notNull().default('kitchen'),
@@ -191,6 +195,8 @@ export const posCategories = pgTable('pos_categories', {
 
 export const posMenuItems = pgTable('pos_menu_items', {
   id: serial('id').primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
   categoryId: integer('category_id').notNull(),
   name: text('name').notNull(),
   description: text('description').notNull().default(''),
@@ -211,6 +217,8 @@ export const posMenuItems = pgTable('pos_menu_items', {
 
 export const posTables = pgTable('pos_tables', {
   id: serial('id').primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
   label: text('label').notNull(),
   zone: text('zone').notNull().default('Main hall'),
   seats: integer('seats').notNull().default(4),
@@ -221,6 +229,8 @@ export const posTables = pgTable('pos_tables', {
 
 export const posOrders = pgTable('pos_orders', {
   id: serial('id').primaryKey(),
+  restaurantId: bigint('restaurant_id', { mode: 'number' }).notNull(),
+  branchId: bigint('branch_id', { mode: 'number' }).notNull(),
   orderNumber: text('order_number').notNull().unique(),
   clientId: text('client_id').notNull().unique(),
   channel: text('channel').notNull().default('pos'),
@@ -313,6 +323,8 @@ export const posDevices = pgTable(
   'pos_devices',
   {
     id: serial('id').primaryKey(),
+    restaurantId: bigint('restaurant_id', { mode: 'number' }),
+    branchId: bigint('branch_id', { mode: 'number' }),
     name: text('name').notNull(),
     type: text('type').$type<DeviceType>().notNull(),
     mode: text('mode').$type<DeviceMode>().notNull(),

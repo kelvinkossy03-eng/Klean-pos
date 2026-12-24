@@ -131,6 +131,10 @@ export function OrdersView() {
 
   async function submitVoid() {
     if (!selected) return
+    if (voidReason.trim().length < 3) {
+      notify('Enter at least 3 characters explaining why this order is being voided.', 'error')
+      return
+    }
     setBusy(true)
     try {
       await postJson(`/api/pos/orders/${selected.id}`, 'PATCH', { action: 'cancel', reason: voidReason })
@@ -473,15 +477,20 @@ export function OrdersView() {
             <Button variant="outline" onClick={() => setVoidOpen(false)}>
               Keep order
             </Button>
-            <Button variant="danger" disabled={busy} onClick={() => void submitVoid()}>
+            <Button variant="danger" disabled={busy || voidReason.trim().length < 3} onClick={() => void submitVoid()}>
               {busy ? 'Voiding…' : 'Void order'}
             </Button>
           </>
         }
       >
-        <Field label="Reason (optional)" hint="Shown on the order history so the manager knows why it was voided.">
+        <Field label="Reason (required)" hint="This reason is saved in the audit history.">
           <TextInput value={voidReason} onChange={(event) => setVoidReason(event.target.value)} maxLength={200} placeholder="e.g. guest changed their mind" />
         </Field>
+        {selected?.paymentStatus === 'paid' && (
+          <p className="rounded-xl border border-border bg-background/40 px-3 py-2 text-xs text-muted-foreground">
+            Voiding does not issue a refund. Any money returned to the customer must be processed and recorded separately.
+          </p>
+        )}
       </Modal>
     </div>
   )

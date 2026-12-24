@@ -6,22 +6,19 @@ import { user as authUser } from '@/lib/db/schema'
 
 async function createStaffProfile(userId: string) {
   try {
-    const [settingsResult, countResult] = await Promise.all([
-      pool.query<{ data: { staff?: { selfSignUp?: boolean; requireApproval?: boolean; defaultRole?: string } } }>(
-        'SELECT data FROM pos_settings WHERE id = 1',
-      ),
-      pool.query<{ count: number }>('SELECT count(*)::int AS count FROM staff_profiles'),
-    ])
+    const settingsResult = await pool.query<{
+      data: { staff?: { selfSignUp?: boolean; requireApproval?: boolean; defaultRole?: string } }
+    }>('SELECT data FROM pos_settings WHERE id = 1')
     const staffSettings = settingsResult.rows[0]?.data?.staff
     const requireApproval = staffSettings?.requireApproval ?? true
     const selfSignUp = staffSettings?.selfSignUp ?? true
     const defaultRole = staffSettings?.defaultRole ?? 'waiter'
 
-    // The very first account sets up the restaurant, so it becomes the active owner.
-    const isFirstOwner = (countResult.rows[0]?.count ?? 0) === 0
-    const role = isFirstOwner ? 'admin' : defaultRole
-    const status = isFirstOwner ? 'active' : !selfSignUp ? 'suspended' : requireApproval ? 'pending' : 'active'
-    const requestedRole = isFirstOwner ? null : defaultRole
+    // Account creation never grants owner privileges based on a global row count.
+    // The authenticated owner-setup transaction is the only path that promotes an owner.
+    const role = defaultRole
+    const status = !selfSignUp ? 'suspended' : requireApproval ? 'pending' : 'active'
+    const requestedRole = defaultRole
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const staffCode = `IDR-${randomInt(100, 999)}${randomInt(10, 99)}`

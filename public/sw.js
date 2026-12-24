@@ -65,10 +65,11 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // POS data (catalog, tickets, print queue, orders): fresh when online, last copy when offline.
+  // Never cache authenticated POS API responses. They can contain restaurant,
+  // staff, customer and financial data shared-device users must not inherit.
   if (url.pathname.startsWith('/api/pos/')) {
     event.respondWith(
-      networkFirst(request).catch(
+      fetch(request).catch(
         () =>
           new Response(JSON.stringify({ error: 'You are offline.' }), {
             status: 503,

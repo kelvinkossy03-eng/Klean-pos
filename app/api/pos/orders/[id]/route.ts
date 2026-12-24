@@ -8,7 +8,10 @@ const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'transfer', 'pos_card']
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    await requireApiStaff()
+    const { context } = await requireApiStaff()
+    if (!FLOOR_ROLES.includes(context.actualRole)) {
+      throw new ApiAuthError('Your role cannot access customer order records.', 403)
+    }
     const id = Number((await params).id)
     if (!Number.isInteger(id) || id <= 0) throw new BadRequestError('Order not found.')
     const order = await getOrderById(id)
@@ -41,6 +44,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     if (body.action === 'receipt') {
+      if (!FLOOR_ROLES.includes(actor.role)) throw new ApiAuthError('Your role cannot print customer receipts.', 403)
       await queueReceiptJob(id)
       return NextResponse.json({ ok: true })
     }

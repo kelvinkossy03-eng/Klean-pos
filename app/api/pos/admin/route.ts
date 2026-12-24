@@ -181,7 +181,7 @@ export async function POST(request: Request) {
       }
       case 'staff.remove': {
         const { id } = idSchema.parse(body.payload)
-        await removeStaff(id, context.user.id)
+        await removeStaff(id, context.user.id, context.actualRole)
         return NextResponse.json({ staff: await listStaff() })
       }
       case 'device.create': {

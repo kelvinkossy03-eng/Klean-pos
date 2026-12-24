@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
 import { createOrder, getOrderByClientId, listOrders, type CreateOrderInput } from '@/lib/pos/orders'
-import { requireApiStaff } from '@/lib/pos/session'
+import { ApiAuthError, requireApiStaff } from '@/lib/pos/session'
+import { FLOOR_ROLES } from '@/lib/pos/types'
 import { getPosSettings } from '@/lib/pos/settings'
 
 function toOrderInput(value: unknown): CreateOrderInput {
@@ -41,7 +42,10 @@ function toOrderInput(value: unknown): CreateOrderInput {
 
 export async function GET(request: Request) {
   try {
-    await requireApiStaff()
+    const { context } = await requireApiStaff()
+    if (!FLOOR_ROLES.includes(context.actualRole)) {
+      throw new ApiAuthError('Your role cannot access customer order records.', 403)
+    }
     const scopeParam = new URL(request.url).searchParams.get('scope')
     const scope = scopeParam === 'today' || scopeParam === 'all' ? scopeParam : 'active'
     const orders = await listOrders({ scope, limit: scope === 'today' ? 200 : 150 })
@@ -54,6 +58,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { context } = await requireApiStaff()
+    if (!FLOOR_ROLES.includes(context.actualRole)) {
+      throw new ApiAuthError('Your role cannot create customer orders.', 403)
+    }
     const actor = { userId: context.user.id, name: context.user.name, role: context.actualRole }
     const body = (await readJson(request)) as { orders?: unknown; order?: unknown } & Record<string, unknown>
 
@@ -65,7 +72,7 @@ export async function POST(request: Request) {
       const settings = await getPosSettings()
       const maxQueued = Math.max(1, settings.offline.maxQueuedOrders)
       const batch = body.orders.slice(0, maxQueued)
-      for (const raw of body.orders.slice(maxQueued, maxQueued + 20)) {
+      for (const raw of body.orders.slice(maxQueued)) {
         const clientId = String((raw as { clientId?: unknown })?.clientId ?? 'unknown')
         failed.push({ clientId, error: `Offline queue limit is ${maxQueued} orders. Sync this one separately.` })
       }

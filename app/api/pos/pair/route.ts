@@ -18,7 +18,8 @@ export async function POST(request: Request) {
     const token = randomBytes(24).toString('hex')
     const result = await posPool.query<{ id: number; name: string; type: string; mode: string; station: string }>(
       `UPDATE pos_devices
-          SET token = $1, paired_at = now(), last_seen_at = now()
+          SET token = $1, paired_at = now(), last_seen_at = now(),
+              pair_code_expires_at = now()
         WHERE pair_code = $2 AND status = 'active' AND pair_code_expires_at > now()
        RETURNING id, name, type, mode, station`,
       [token, code],

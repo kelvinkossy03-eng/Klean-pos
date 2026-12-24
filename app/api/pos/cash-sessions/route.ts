@@ -98,9 +98,10 @@ export async function POST(request: Request) {
       }
       const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 240) : ''
       const result = await posPool.query<CashSessionRow>(
-        `INSERT INTO pos_cash_sessions (staff_user_id, opened_by_user_id, opening_float_naira, notes)
-         VALUES ($1,$1,$2,$3) RETURNING *`,
-        [context.user.id, openingFloat, notes],
+        `INSERT INTO pos_cash_sessions
+          (restaurant_id, branch_id, staff_user_id, opened_by_user_id, opening_float_naira, notes)
+         VALUES ($1,$2,$3,$3,$4,$5) RETURNING *`,
+        [context.restaurantId, context.branchId, context.user.id, openingFloat, notes],
       )
       const session = result.rows[0]
       await audit(context.branchId, context.restaurantId, context.user.id, context.user.name, 'cash_session.opened', Number(session.id), {
