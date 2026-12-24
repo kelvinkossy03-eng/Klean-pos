@@ -11,7 +11,7 @@ export async function POST(request: Request) {
     const code = typeof body.code === 'string' ? body.code.trim().replace(/\D/g, '') : ''
     if (code.length !== 6) throw new BadRequestError('Enter the 6-digit pairing code.')
 
-    if (!checkRateLimit(`pair:${clientKey(request)}`, 10, 5 * 60 * 1000).allowed) {
+    if (!(await checkRateLimit(`pair:${clientKey(request)}`, 10, 5 * 60 * 1000)).allowed) {
       return NextResponse.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
