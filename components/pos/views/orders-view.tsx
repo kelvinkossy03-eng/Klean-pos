@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
-import { Banknote, CreditCard, Printer, ReceiptText, Search, Trash2 } from 'lucide-react'
+import { Banknote, CreditCard, Printer, ReceiptText, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { Elapsed, OrderStatusPill, PaymentPill, TicketStatusPill } from '@/components/pos/bits'
 import { postJson, usePos } from '@/components/pos/app-context'
 import { CashReconciliationPanel } from '@/components/pos/views/cash-reconciliation-panel'
@@ -45,6 +45,9 @@ export function OrdersView() {
   const [cashReceived, setCashReceived] = useState('')
   const [voidOpen, setVoidOpen] = useState(false)
   const [voidReason, setVoidReason] = useState('')
+  const [refundOpen, setRefundOpen] = useState(false)
+  const [refundReference, setRefundReference] = useState('')
+  const [refundReason, setRefundReason] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function OrdersView() {
   const canVoid =
     FLOOR_ROLES.includes(actualRole) &&
     (!settings.operations.requireManagerForVoid || MANAGEMENT_ROLES.includes(actualRole))
+  const canRefund = MANAGEMENT_ROLES.includes(actualRole)
   const canPay =
     MANAGEMENT_ROLES.includes(actualRole) ||
     settings.operation.paymentCollection === 'mixed' ||
@@ -149,6 +153,30 @@ export function OrdersView() {
     }
   }
 
+  async function submitRefund() {
+    if (!selected) return
+    if (refundReference.trim().length < 3 || refundReason.trim().length < 3) {
+      notify('Enter a refund reference and reason (at least 3 characters each).', 'error')
+      return
+    }
+    setBusy(true)
+    try {
+      const result = await postJson<{ order: PosOrder }>(`/api/pos/orders/${selected.id}`, 'PATCH', {
+        action: 'refund',
+        reference: refundReference.trim(),
+        reason: refundReason.trim(),
+      })
+      setRefundOpen(false)
+      setRefundReference('')
+      setRefundReason('')
+      notify(`Refund recorded for ${result.order.orderNumber}`, 'success')
+      await refreshAll()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not record the refund.', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
   function printReceipt() {
     if (!selected) return
     printJob(buildReceiptPayload(selected, settings))
@@ -291,6 +319,11 @@ export function OrdersView() {
                   {canVoid && selected.status !== 'cancelled' && selected.status !== 'completed' && (
                     <Button size="sm" variant="danger" onClick={() => setVoidOpen(true)}>
                       <Trash2 className="size-4" aria-hidden="true" /> Void
+                    </Button>
+                  )}
+                  {canRefund && selected.paymentStatus === 'paid' && (selected.status === 'cancelled' || selected.status === 'completed') && (
+                    <Button size="sm" variant="outline" onClick={() => setRefundOpen(true)}>
+                      <RotateCcw className="size-4" aria-hidden="true" /> Record refund
                     </Button>
                   )}
                 </div>
@@ -491,6 +524,33 @@ export function OrdersView() {
             Voiding does not issue a refund. Any money returned to the customer must be processed and recorded separately.
           </p>
         )}
+      </Modal>
+
+      <Modal
+        open={refundOpen && selected !== null}
+        onClose={() => setRefundOpen(false)}
+        title="Record completed refund"
+        description={selected ? `Full refund · ${selected.orderNumber} · ${formatNaira(selected.totalNaira)}` : undefined}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRefundOpen(false)}>Cancel</Button>
+            <Button variant="danger" disabled={busy || refundReference.trim().length < 3 || refundReason.trim().length < 3} onClick={() => void submitRefund()}>
+              {busy ? 'Recording…' : 'Confirm refund record'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="rounded-xl border border-border bg-background/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+            Use this only after the customer has actually received the money back. This records the refund in the POS ledger; it does not send a bank transfer or reverse a card payment.
+          </p>
+          <Field label="Refund reference (required)" hint="Bank transfer reference, POS reversal reference, or cash payout voucher.">
+            <TextInput value={refundReference} onChange={(event) => setRefundReference(event.target.value)} maxLength={120} placeholder="e.g. REF-2026-001" />
+          </Field>
+          <Field label="Reason (required)">
+            <TextInput value={refundReason} onChange={(event) => setRefundReason(event.target.value)} maxLength={200} placeholder="Why was the customer refunded?" />
+          </Field>
+        </div>
       </Modal>
     </div>
   )
