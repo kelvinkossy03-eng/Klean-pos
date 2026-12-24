@@ -600,13 +600,21 @@ export async function createDevice(input: {
   mode: DeviceMode
   station: DeviceStation
 }): Promise<PosDevice> {
+  const branchResult = await posPool.query<{ id: number; restaurant_id: number }>(
+    `SELECT id, restaurant_id FROM pos_branches
+      WHERE id = NULLIF(current_setting('app.branch_id', true), '')::bigint AND status = 'active'
+      LIMIT 1`,
+  )
+  const branch = branchResult.rows[0]
+  if (!branch) throw new BadRequestError('Select an active branch before pairing a device.')
+
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const pairCode = String(randomInt(100000, 999999))
     try {
       const result = await posPool.query<DeviceRow>(
-        `INSERT INTO pos_devices (name, type, mode, station, status, pair_code, pair_code_expires_at)
-         VALUES ($1,$2,$3,$4,'active',$5, now() + interval '30 minutes') RETURNING *`,
-        [input.name.trim(), input.type, input.mode, input.station, pairCode],
+        `INSERT INTO pos_devices (restaurant_id, branch_id, name, type, mode, station, status, pair_code, pair_code_expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,'active',$7, now() + interval '30 minutes') RETURNING *`,
+        [branch.restaurant_id, branch.id, input.name.trim(), input.type, input.mode, input.station, pairCode],
       )
       return mapDevice(result.rows[0])
     } catch (error) {
@@ -663,13 +671,13 @@ export async function getTodayReport(): Promise<ReportSummary> {
     posPool.query<{ method: string; count: number; total: number }>(
       `SELECT COALESCE(payment_method, 'unpaid') AS method, count(*)::int AS count, COALESCE(sum(total_naira), 0)::int AS total
          FROM pos_orders
-        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled' AND status <> 'cancelled' AND payment_status = 'paid'
+        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled' AND payment_status = 'paid'
         GROUP BY 1 ORDER BY total DESC`,
     ),
     posPool.query<{ station: string; quantity: number; total: number }>(
       `SELECT i.station, COALESCE(sum(i.quantity), 0)::int AS quantity, COALESCE(sum(i.line_total_naira), 0)::int AS total
          FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
-        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.status <> 'cancelled' AND o.status <> 'cancelled' AND o.payment_status = 'paid'
+        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.status <> 'cancelled' AND o.payment_status = 'paid'
         GROUP BY i.station`,
     ),
     posPool.query<{ name: string; quantity: number; total: number }>(
