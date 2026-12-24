@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
-import { cancelOrder, getOrderById, payOrder, queueReceiptJob } from '@/lib/pos/orders'
+import { cancelOrder, getOrderById, payOrder, queueReceiptJob, refundOrder } from '@/lib/pos/orders'
 import { ApiAuthError, requireApiStaff } from '@/lib/pos/session'
-import { FLOOR_ROLES, type PaymentMethod } from '@/lib/pos/types'
+import { FLOOR_ROLES, MANAGEMENT_ROLES, type PaymentMethod } from '@/lib/pos/types'
 
 const PAYMENT_METHODS: PaymentMethod[] = ['cash', 'transfer', 'pos_card']
 
@@ -28,7 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const id = Number((await params).id)
     if (!Number.isInteger(id) || id <= 0) throw new BadRequestError('Order not found.')
     const actor = { userId: context.user.id, name: context.user.name, role: context.actualRole }
-    const body = (await readJson(request)) as { action?: unknown; method?: unknown; amountPaidNaira?: unknown; reason?: unknown }
+    const body = (await readJson(request)) as { action?: unknown; method?: unknown; amountPaidNaira?: unknown; reason?: unknown; reference?: unknown }
 
     if (body.action === 'pay') {
       if (!FLOOR_ROLES.includes(actor.role)) throw new ApiAuthError('You cannot take payments for this order.', 403)
@@ -43,6 +43,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ order })
     }
 
+    if (body.action === 'refund') {
+      if (!MANAGEMENT_ROLES.includes(actor.role)) throw new ApiAuthError('Only a manager can record a refund.', 403)
+      const order = await refundOrder(
+        id,
+        typeof body.reference === 'string' ? body.reference : '',
+        typeof body.reason === 'string' ? body.reason : '',
+        actor,
+      )
+      return NextResponse.json({ order })
+    }
     if (body.action === 'receipt') {
       if (!FLOOR_ROLES.includes(actor.role)) throw new ApiAuthError('Your role cannot print customer receipts.', 403)
       await queueReceiptJob(id)
