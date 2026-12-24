@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: Request) {
   try {
-    if (!checkRateLimit(`terminal:${clientKey(request)}`, 120, 60 * 1000).allowed) {
+    if (!(await checkRateLimit(`terminal:${clientKey(request)}`, 120, 60 * 1000)).allowed) {
       return NextResponse.json({ staff: [] })
     }
     const [settings, device] = await Promise.all([getPosSettings(), getPairedDevice()])

@@ -124,6 +124,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const [newBranchPhone, setNewBranchPhone] = useState('')
   const printAfterRef = useRef<(() => Promise<unknown> | unknown) | undefined>(undefined)
   const syncingRef = useRef(false)
+  const legacyQueueWarningRef = useRef(false)
   const catalogRef = useRef<PosCatalog | undefined>(undefined)
 
   const [cachedCatalog, setCachedCatalog] = useState<PosCatalog | null>(null)
@@ -243,9 +244,15 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
     if (syncingRef.current) return
     const pending = loadQueue(session.branchId)
     if (pending.length === 0) return
-    // Orders queued by another staff member stay on this shared terminal until
-    // that same account signs back in. Do not silently attribute them to a new user.
-    const eligible = pending.filter((entry) => !entry.createdByUserId || entry.createdByUserId === session.user.id)
+    // Only the account that created an order may sync it. Legacy entries have
+    // no trustworthy creator metadata, so never silently attribute them to whoever
+    // happens to sign in next on this shared terminal.
+    const eligible = pending.filter((entry) => entry.createdByUserId === session.user.id)
+    const unclaimedCount = pending.filter((entry) => !entry.createdByUserId).length
+    if (unclaimedCount > 0 && !legacyQueueWarningRef.current) {
+      legacyQueueWarningRef.current = true
+      notify(`${unclaimedCount} older offline order${unclaimedCount === 1 ? '' : 's'} need manager review before they can sync.`, 'error')
+    }
     if (eligible.length === 0) return
     syncingRef.current = true
     setSyncing(true)

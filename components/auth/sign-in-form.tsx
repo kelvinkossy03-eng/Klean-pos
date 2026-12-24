@@ -113,14 +113,14 @@ export function SignInForm({
     router.refresh()
   }
 
-  async function signInWithCard(uid: string) {
+  async function signInWithCard(uid: string, pinValue: string) {
     setError(null)
     setLoading(true)
     try {
       const response = await fetch('/api/pos/auth/nfc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid }),
+        body: JSON.stringify({ uid, pin: pinValue }),
       })
       const data = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
@@ -140,7 +140,7 @@ export function SignInForm({
     event.preventDefault()
     setError(null)
     if (tab === 'nfc') {
-      await signInWithCard(cardUid)
+      await signInWithCard(cardUid, pin)
       return
     }
     setLoading(true)
@@ -200,7 +200,8 @@ export function SignInForm({
           return
         }
         setCardUid(serial)
-        void signInWithCard(serial)
+        setPin('')
+        setError('Card read successfully. Enter your staff PIN to finish signing in.')
       }
       reader.onreadingerror = () => {
         setNfcScanning(false)
@@ -236,7 +237,7 @@ export function SignInForm({
         Sign in to {restaurantName}
       </h1>
       <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-        Use your email and password, your staff code and PIN, or tap your NFC card on a paired terminal.
+        Use your email and password, your staff code and PIN, or tap your NFC card and enter your PIN on a paired terminal.
       </p>
       {deviceName && (
         <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
@@ -453,9 +454,28 @@ export function SignInForm({
               placeholder="04F1E2D3C4B5A6"
               className="focus-frame mt-1.5 h-12 w-full rounded-xl border border-border bg-card px-3.5 font-mono text-base tracking-wide outline-none placeholder:text-muted-foreground/70"
             />
+            <div className="mt-4">
+              <label htmlFor="signin-nfc-pin" className="text-sm font-medium">
+                Staff PIN
+              </label>
+              <input
+                id="signin-nfc-pin"
+                name="nfcPin"
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={pin}
+                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                autoComplete="off"
+                maxLength={6}
+                required
+                placeholder="4 to 6 digits"
+                className="focus-frame mt-1.5 h-12 w-full rounded-xl border border-border bg-card px-3.5 font-mono text-lg tracking-[0.4em] outline-none placeholder:text-base placeholder:tracking-normal placeholder:text-muted-foreground/70"
+              />
+            </div>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-              Tap the staff card on a USB or Bluetooth reader — it types the UID straight into this box — or enter
-              the UID printed on the back of the card.
+              NFC card UIDs can be copied, so a card tap alone is not enough to sign in. Scan or enter the UID,
+              then verify it with your staff PIN.
             </p>
           </div>
         )}
