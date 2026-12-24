@@ -106,7 +106,13 @@ interface Toast {
 export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const [role, setRole] = useState<StaffRole>(session.effectiveRole)
   const [station, setStationState] = useState<Station>(session.effectiveRole === 'bar' ? 'bar' : 'kitchen')
-  const [view, setView] = useState<ViewId>(() => defaultView(session.effectiveRole))
+  const [view, setView] = useState<ViewId>(() => {
+    if (typeof window !== 'undefined') {
+      const requestedView = new URLSearchParams(window.location.search).get('view') as ViewId | null
+      if (requestedView && ROLE_NAV[session.effectiveRole].includes(requestedView)) return requestedView
+    }
+    return defaultView(session.effectiveRole)
+  })
   const [terminalTableId, setTerminalTableId] = useState<number | null>(null)
   const [focusOrderId, setFocusOrderId] = useState<number | null>(null)
   const [online, setOnline] = useState(true)
@@ -225,6 +231,10 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
     if (options?.tableId !== undefined) setTerminalTableId(options.tableId)
     if (options?.orderId !== undefined) setFocusOrderId(options.orderId)
     setView(next)
+    // Keep the selected workspace in the URL so a browser refresh restores it.
+    const url = new URL(window.location.href)
+    url.searchParams.set('view', next)
+    window.history.replaceState(window.history.state, '', url)
     setMoreOpen(false)
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
