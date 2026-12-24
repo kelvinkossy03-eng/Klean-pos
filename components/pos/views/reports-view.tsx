@@ -1,11 +1,12 @@
 'use client'
 
 import useSWR from 'swr'
+import { useState } from 'react'
 import { ChartColumn } from 'lucide-react'
 import { usePos } from '@/components/pos/app-context'
 import { CashReconciliationPanel } from '@/components/pos/views/cash-reconciliation-panel'
 import { Card, EmptyState, SectionHeading, Spinner } from '@/components/pos/ui'
-import type { ReportSummary } from '@/lib/pos/admin'
+import type { ReportSummary, SalesHistoryReport } from '@/lib/pos/admin'
 import { formatNaira } from '@/lib/pos/format'
 import { PAYMENT_METHOD_LABELS, STATION_LABELS, type PaymentMethod } from '@/lib/pos/types'
 
@@ -277,7 +278,25 @@ export function ReportsView() {
         </Card>
       )}
 
+      <SalesHistoryPanel />
       <CashReconciliationPanel />
     </div>
   )
+}
+
+function SalesHistoryPanel() {
+ const today=new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'}); const [start,setStart]=useState(today); const [end,setEnd]=useState(today)
+ const key=`/api/pos/admin?resource=sales-history&start=${start}&end=${end}`
+ const {data,error,isLoading}=useSWR<{report:SalesHistoryReport}>(key,async(url:string)=>{const r=await fetch(url,{cache:'no-store'});const b=await r.json();if(!r.ok||!b.report)throw new Error(b.error??'Could not load sales.');return b},{refreshInterval:30000,keepPreviousData:true})
+ const report=data?.report
+ const preset=(n:number)=>{const d=new Date(`${today}T12:00:00+01:00`);d.setDate(d.getDate()-n+1);setStart(d.toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'}));setEnd(today)}
+ const csv=()=>{if(!report)return;const rows=[['Order','Date','Staff','Guest','Items','Payment','Status','Total'],...report.orders.map(o=>[o.orderNumber,new Date(o.createdAt).toLocaleString('en-GB',{timeZone:'Africa/Lagos'}),o.staffName,o.guestName??'',o.items,o.paymentMethod??'',`${o.paymentStatus}/${o.status}`,String(o.totalNaira)])];const content=rows.map(r=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download=`klean-sales-${start}-${end}.csv`;a.click();URL.revokeObjectURL(url)}
+ return <section className="space-y-4"><SectionHeading eyebrow="Full sales ledger" title="Sales history" description="Compare dates, staff performance and individual transactions."/><Card className="space-y-4">
+ <div className="flex flex-wrap gap-2">{[['Today',1],['Yesterday',0],['7 days',7],['30 days',30]].map(([label,n])=><button key={String(label)} onClick={()=>{if(n===0){const d=new Date(`${today}T12:00:00+01:00`);d.setDate(d.getDate()-1);const v=d.toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'});setStart(v);setEnd(v)}else preset(Number(n))}} className="rounded-lg border border-border px-3 py-2 text-xs">{label}</button>)}</div>
+ <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-xs">From<input type="date" value={start} max={end} onChange={e=>setStart(e.target.value)} className="rounded-lg border border-border bg-background p-2"/></label><label className="grid gap-1 text-xs">To<input type="date" value={end} min={start} max={today} onChange={e=>setEnd(e.target.value)} className="rounded-lg border border-border bg-background p-2"/></label><button onClick={csv} disabled={!report?.orders.length} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-40">Export CSV</button></div>
+ {error&&!report?<p className="text-sm text-destructive">{error.message}</p>:isLoading&&!report?<div className="flex gap-2 text-sm"><Spinner/>Loading sales…</div>:report?<>
+ <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[['Revenue',formatNaira(report.revenueNaira)],['Orders',String(report.orderCount)],['Paid',String(report.paidCount)],['Unpaid',formatNaira(report.unpaidNaira)]].map(([k,v])=><div key={k} className="rounded-xl bg-background/60 p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="mt-1 font-mono text-lg font-semibold">{v}</p></div>)}</div>
+ <div><h3 className="mb-2 text-sm font-semibold">Sales by staff</h3><div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="py-2">Staff</th><th>Orders</th><th>Paid</th><th className="text-right">Sales</th></tr></thead><tbody className="divide-y divide-border">{report.staffSales.map((r,i)=><tr key={r.staffName}><td className="py-2">{i+1}. {r.staffName}</td><td>{r.orders}</td><td>{r.paidOrders}</td><td className="text-right font-mono">{formatNaira(r.totalNaira)}</td></tr>)}</tbody></table></div></div>
+ <div><div className="mb-2 flex justify-between"><h3 className="text-sm font-semibold">Transaction history</h3><span className="text-xs text-muted-foreground">Latest 500</span></div><div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-xs"><thead className="text-muted-foreground"><tr>{['Order / time','Staff','Items','Payment','Status','Amount'].map(x=><th key={x} className="px-2 py-2">{x}</th>)}</tr></thead><tbody className="divide-y divide-border">{report.orders.map(o=><tr key={o.id}><td className="px-2 py-3">{o.orderNumber}<p className="text-muted-foreground">{new Date(o.createdAt).toLocaleString('en-GB',{timeZone:'Africa/Lagos'})}</p></td><td className="px-2">{o.staffName}</td><td className="max-w-64 px-2">{o.items||'—'}</td><td className="px-2">{o.paymentMethod??'—'}</td><td className="px-2">{o.paymentStatus} · {o.status}</td><td className="px-2 text-right font-mono">{formatNaira(o.totalNaira)}</td></tr>)}</tbody></table></div>{!report.orders.length?<p className="text-sm text-muted-foreground">No orders for these dates.</p>:null}</div>
+ </>:null}</Card></section>
 }
