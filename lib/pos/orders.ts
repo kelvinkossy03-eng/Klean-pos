@@ -972,7 +972,7 @@ export async function applyTicketAction(ticketId: number, action: TicketAction, 
     client.release()
   }
 
-  return getOrderById(orderId)
+  return (await getOrderById(orderId))!
 }
 
 export async function payOrder(
