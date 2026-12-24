@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     if (settings.operation.staffIdentification === 'pin' || settings.operation.staffIdentification === 'account' || settings.devices.terminalAuth === 'pin') {
       throw new BadRequestError('NFC sign-in is switched off here. Use your staff PIN instead.')
     }
-    if (!(await checkRateLimit(`nfc-ip:${clientKey(request)}`, 30, 5 * 60 * 1000)).allowed || !(await checkRateLimit(`nfc:${clientKey(request)}:${uid}`, 8, 5 * 60 * 1000)).allowed) {
+    if (!(await checkRateLimit(`nfc-ip:${clientKey(request)}`, 30, 5 * 60 * 1000)).allowed || !(await checkRateLimit(`nfc:${device.restaurantId}:${uid}`, 8, 5 * 60 * 1000)).allowed) {
       return NextResponse.json({ error: 'Too many card attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
