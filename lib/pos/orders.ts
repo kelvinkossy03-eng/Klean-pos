@@ -1179,6 +1179,60 @@ export async function cancelOrder(orderId: number, reason: string, actor: Actor)
   return (await getOrderById(orderId))!
 }
 
+/** Records a completed, manager-authorized full refund. This does not move money. */
+export async function refundOrder(
+  orderId: number,
+  reference: string,
+  reason: string,
+  actor: Actor,
+): Promise<PosOrder> {
+  if (!MANAGEMENT_ROLES.includes(actor.role)) throw new BadRequestError('Only a manager can record a refund.')
+  const normalizedReference = reference.trim().slice(0, 120)
+  const normalizedReason = reason.trim().slice(0, 200)
+  if (normalizedReference.length < 3) throw new BadRequestError('Enter the bank, POS reversal, or cash refund reference.')
+  if (normalizedReason.length < 3) throw new BadRequestError('Enter a reason for the refund.')
+
+  const client = await posPool.connect()
+  try {
+    await client.query('BEGIN')
+    const orderResult = await client.query<OrderRow>('SELECT * FROM pos_orders WHERE id = $1 FOR UPDATE', [orderId])
+    const order = orderResult.rows[0]
+    if (!order) throw new BadRequestError('Order not found.')
+    if (order.payment_status !== 'paid') throw new BadRequestError('Only a paid order can be refunded.')
+    if (order.status !== 'cancelled' && order.status !== 'completed') throw new BadRequestError('Void the open order before recording its refund.')
+
+    const paymentResult = await client.query<{ amount_naira: number; method: PaymentMethod }>(
+      "SELECT amount_naira, method FROM pos_order_payments WHERE order_id = $1 AND status = 'captured' FOR UPDATE",
+      [orderId],
+    )
+    const capturedTotal = paymentResult.rows.reduce((sum, payment) => sum + Number(payment.amount_naira), 0)
+    if (paymentResult.rows.length === 0 || capturedTotal !== order.total_naira) {
+      throw new BadRequestError('The captured payment ledger does not match this order. Reconcile it before refunding.')
+    }
+
+    const now = new Date()
+    await client.query(
+      "UPDATE pos_order_payments SET status = 'refunded', notes = concat(notes, CASE WHEN notes = '' THEN '' ELSE E'\\n' END, $2) WHERE order_id = $1 AND status = 'captured'",
+      [orderId, `Refund reference: ${normalizedReference}. Recorded by ${actor.name}.`],
+    )
+    await client.query("UPDATE pos_orders SET payment_status = 'refunded', updated_at = $1 WHERE id = $2", [now, orderId])
+    await client.query(
+      "INSERT INTO pos_order_events (order_id, status, note, created_at, restaurant_id, branch_id) VALUES ($1,'refunded',$2,$3,$4,$5)",
+      [orderId, `Full refund recorded by ${actor.name}: ${normalizedReason}. Reference: ${normalizedReference}. Verify the funds were actually returned.`, now, order.restaurant_id, order.branch_id],
+    )
+    await client.query(
+      "INSERT INTO pos_audit_log (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata, created_at) VALUES ($1,$2,$3,$4,'payment.refunded','order',$5,$6::jsonb,$7)",
+      [order.restaurant_id, order.branch_id, actor.userId, actor.name, String(orderId), JSON.stringify({ amountNaira: capturedTotal, reference: normalizedReference, reason: normalizedReason }), now],
+    )
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
+  return (await getOrderById(orderId))!
+}
 export interface PrintJobView {
   id: number
   orderId: number
