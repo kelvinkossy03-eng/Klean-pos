@@ -465,7 +465,7 @@ export function SignInForm({
                 inputMode="numeric"
                 pattern="[0-9]*"
                 value={pin}
-                onChange={(event) => setPin(event.target.value.replace(/\\D/g, '').slice(0, 6))}
+                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
                 autoComplete="off"
                 maxLength={6}
                 required
