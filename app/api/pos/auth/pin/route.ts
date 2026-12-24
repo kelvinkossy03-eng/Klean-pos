@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     }
 
     const identifier = staffId !== null ? `id:${staffId}` : staffCode
-    if (!(await checkRateLimit(`pin-ip:${clientKey(request)}`, 30, 5 * 60 * 1000)).allowed || !(await checkRateLimit(`pin:${clientKey(request)}:${identifier}`, 8, 5 * 60 * 1000)).allowed) {
+    if (!(await checkRateLimit(`pin-ip:${clientKey(request)}`, 30, 5 * 60 * 1000)).allowed || !(await checkRateLimit(`pin:${pairedDevice.restaurantId}:${identifier}`, 8, 5 * 60 * 1000)).allowed) {
       return NextResponse.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
