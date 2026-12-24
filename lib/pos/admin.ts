@@ -455,7 +455,7 @@ export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole,
     if (staffSets.length > 0) {
       staffValues.push(input.id)
       await client.query(
-        `UPDATE staff_profiles SET ${staffSets.join(', ')}, updated_at = now() WHERE id = ${staffValues.length}`,
+        `UPDATE staff_profiles SET ${staffSets.join(', ')}, updated_at = now() WHERE id = $${staffValues.length}`,
         staffValues,
       )
     }
@@ -469,7 +469,7 @@ export async function updateStaff(input: StaffUpdateInput, actorRole: StaffRole,
       )
     }
     if (input.role !== undefined) {
-      const canManage = input.role === 'manager'
+      const canManage = ['admin', 'director', 'manager'].includes(input.role)
       await client.query(
         `UPDATE pos_branch_memberships
             SET can_manage_staff = $1, can_manage_menu = $1, can_manage_reports = $1
@@ -663,19 +663,19 @@ export async function getTodayReport(): Promise<ReportSummary> {
     posPool.query<{ method: string; count: number; total: number }>(
       `SELECT COALESCE(payment_method, 'unpaid') AS method, count(*)::int AS count, COALESCE(sum(total_naira), 0)::int AS total
          FROM pos_orders
-        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled' AND payment_status = 'paid'
+        WHERE created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND status <> 'cancelled' AND status <> 'cancelled' AND payment_status = 'paid'
         GROUP BY 1 ORDER BY total DESC`,
     ),
     posPool.query<{ station: string; quantity: number; total: number }>(
       `SELECT i.station, COALESCE(sum(i.quantity), 0)::int AS quantity, COALESCE(sum(i.line_total_naira), 0)::int AS total
          FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
-        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.status <> 'cancelled' AND o.payment_status = 'paid'
+        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.status <> 'cancelled' AND o.status <> 'cancelled' AND o.payment_status = 'paid'
         GROUP BY i.station`,
     ),
     posPool.query<{ name: string; quantity: number; total: number }>(
       `SELECT i.name, sum(i.quantity)::int AS quantity, sum(i.line_total_naira)::int AS total
          FROM pos_order_items i JOIN pos_orders o ON o.id = i.order_id
-        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.status <> 'cancelled' AND o.payment_status = 'paid'
+        WHERE o.created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos') AND o.status <> 'cancelled' AND o.status <> 'cancelled' AND o.payment_status = 'paid'
         GROUP BY i.name ORDER BY quantity DESC LIMIT 6`,
     ),
     posPool.query<{ staff_name: string; orders: number; total: number }>(
