@@ -58,7 +58,7 @@ export async function POST(request: Request) {
     const row = result.rows[0]
     const ipLimitKey = `pin-ip:${clientKey(request)}`
     const accountIdentity = row?.user_id ?? (staffId !== null ? `id:${staffId}` : staffCode)
-    const staffLimitKey = `pin-account:${pairedDevice.restaurantId}:${accountIdentity}`
+    const staffLimitKey = `staff-auth:${pairedDevice.restaurantId}:${accountIdentity}`
 
     if (await isRateLimited(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS) ||
         await isRateLimited(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS)) {
