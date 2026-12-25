@@ -325,7 +325,7 @@ export function OrdersView() {
                     </Button>
                   )}
                   {canRefund && selected.paymentStatus === 'paid' && (selected.status === 'cancelled' || selected.status === 'completed') && (
-                    <Button size="sm" variant="outline" onClick={() => setRefundOpen(true)}>
+                    <Button size="sm" variant="outline" onClick={() => { setRefundFundsReturned(false); setRefundOpen(true) }}>
                       <RotateCcw className="size-4" aria-hidden="true" /> Record refund
                     </Button>
                   )}
@@ -536,7 +536,7 @@ export function OrdersView() {
         description={selected ? `Full refund · ${selected.orderNumber} · ${formatNaira(selected.totalNaira)}` : undefined}
         footer={
           <>
-            <Button variant="outline" onClick={() => setRefundOpen(false)}>Cancel</Button>
+            <Button variant="outline" onClick={() => { setRefundOpen(false); setRefundFundsReturned(false) }}>Cancel</Button>
             <Button variant="danger" disabled={busy || refundReference.trim().length < 3 || refundReason.trim().length < 3 || !refundFundsReturned} onClick={() => void submitRefund()}>
               {busy ? 'Recording…' : 'Confirm refund record'}
             </Button>
