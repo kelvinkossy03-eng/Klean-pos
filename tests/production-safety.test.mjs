@@ -50,7 +50,7 @@ test('refund ledger writes require an explicit confirmation that funds were retu
   assert.match(route, /body\.fundsReturned !== true/)
   assert.match(orders, /fundsReturned: boolean/)
   assert.match(ui, /fundsReturned: refundFundsReturned/)
-  assert.match(ui, /customer has already received the money back/)
+  assert.match(ui, /money has already been returned to the customer/)
 })
 
 test('receipt printing supports configured 58mm and 80mm paper widths', () => {
