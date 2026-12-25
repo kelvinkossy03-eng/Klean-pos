@@ -42,10 +42,15 @@ async function createStaffProfile(userId: string) {
   }
 }
 
+const productionAuthOrigin = 'https://klean-pos.vercel.app'
+
 export const auth = betterAuth({
   database: pool,
+  // Keep Better Auth on the stable production hostname. Deployment-specific
+  // Vercel URLs must not become the canonical host for persistent sessions.
   baseURL:
     process.env.BETTER_AUTH_URL ??
+    (process.env.NODE_ENV === 'production' ? productionAuthOrigin : undefined) ??
     (process.env.VERCEL_PROJECT_PRODUCTION_URL
       ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
       : process.env.VERCEL_URL
@@ -67,6 +72,7 @@ export const auth = betterAuth({
       : []),
     ...(process.env.NODE_ENV === 'production'
       ? [
+          productionAuthOrigin,
           ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
           ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
             ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
