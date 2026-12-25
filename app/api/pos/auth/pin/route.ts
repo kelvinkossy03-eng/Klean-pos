@@ -7,7 +7,7 @@ import { verifyPin } from '@/lib/pos/pin'
 import { getPairedDevice } from '@/lib/pos/session'
 import { getPosSettings } from '@/lib/pos/settings'
 import type { StaffRole } from '@/lib/pos/types'
-import { clearRateLimit, clientKey, isRateLimited, recordRateLimitFailure } from '@/lib/server/rate-limit'
+import { checkRateLimit, clearRateLimit, clientKey } from '@/lib/server/rate-limit'
 
 const RATE_WINDOW_MS = 5 * 60 * 1000
 const IP_ATTEMPT_LIMIT = 120
@@ -56,20 +56,23 @@ export async function POST(request: Request) {
         : [staffCode, pairedDevice.branchId, pairedDevice.restaurantId],
     )
     const row = result.rows[0]
-    const ipLimitKey = `pin-ip:${clientKey(request)}`
+    const ipLimitKey = `staff-auth-ip:${clientKey(request)}`
     const accountIdentity = row?.user_id ?? (staffId !== null ? `id:${staffId}` : staffCode)
     const staffLimitKey = `staff-auth:${pairedDevice.restaurantId}:${accountIdentity}`
 
-    if (await isRateLimited(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS) ||
-        await isRateLimited(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS)) {
-      return NextResponse.json({ error: 'Too many incorrect sign-in attempts. Wait a few minutes and try again.' }, { status: 429 })
+    // Consume attempts atomically before doing expensive PIN verification.
+    // The IP bucket is shared with NFC, and the account bucket is shared by
+    // staff ID, staff code, and NFC UID once the account is resolved.
+    const ipLimit = await checkRateLimit(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS)
+    if (!ipLimit.allowed) {
+      return NextResponse.json({ error: 'Too many sign-in attempts from this device/network. Wait a few minutes and try again.' }, { status: 429 })
+    }
+    const staffLimit = await checkRateLimit(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS)
+    if (!staffLimit.allowed) {
+      return NextResponse.json({ error: 'Too many attempts for this staff account. Wait a few minutes and try again.' }, { status: 429 })
     }
 
     if (!row || !verifyPin(pin, row.pin_hash)) {
-      await Promise.all([
-        recordRateLimitFailure(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS),
-        recordRateLimitFailure(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS),
-      ])
       throw new BadRequestError('Staff code or PIN is incorrect.')
     }
 
