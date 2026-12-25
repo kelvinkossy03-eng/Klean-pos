@@ -48,6 +48,7 @@ export function OrdersView() {
   const [refundOpen, setRefundOpen] = useState(false)
   const [refundReference, setRefundReference] = useState('')
   const [refundReason, setRefundReason] = useState('')
+  const [refundFundsReturned, setRefundFundsReturned] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -155,8 +156,8 @@ export function OrdersView() {
 
   async function submitRefund() {
     if (!selected) return
-    if (refundReference.trim().length < 3 || refundReason.trim().length < 3) {
-      notify('Enter a refund reference and reason (at least 3 characters each).', 'error')
+    if (refundReference.trim().length < 3 || refundReason.trim().length < 3 || !refundFundsReturned) {
+      notify('Enter a refund reference and reason, and confirm that the money has already been returned.', 'error')
       return
     }
     setBusy(true)
@@ -165,10 +166,12 @@ export function OrdersView() {
         action: 'refund',
         reference: refundReference.trim(),
         reason: refundReason.trim(),
+        fundsReturned: refundFundsReturned,
       })
       setRefundOpen(false)
       setRefundReference('')
       setRefundReason('')
+      setRefundFundsReturned(false)
       notify(`Refund recorded for ${result.order.orderNumber}`, 'success')
       await refreshAll()
     } catch (error) {
@@ -322,7 +325,7 @@ export function OrdersView() {
                     </Button>
                   )}
                   {canRefund && selected.paymentStatus === 'paid' && (selected.status === 'cancelled' || selected.status === 'completed') && (
-                    <Button size="sm" variant="outline" onClick={() => setRefundOpen(true)}>
+                    <Button size="sm" variant="outline" onClick={() => { setRefundFundsReturned(false); setRefundOpen(true) }}>
                       <RotateCcw className="size-4" aria-hidden="true" /> Record refund
                     </Button>
                   )}
@@ -528,13 +531,13 @@ export function OrdersView() {
 
       <Modal
         open={refundOpen && selected !== null}
-        onClose={() => setRefundOpen(false)}
+        onClose={() => { setRefundOpen(false); setRefundFundsReturned(false) }}
         title="Record completed refund"
         description={selected ? `Full refund · ${selected.orderNumber} · ${formatNaira(selected.totalNaira)}` : undefined}
         footer={
           <>
-            <Button variant="outline" onClick={() => setRefundOpen(false)}>Cancel</Button>
-            <Button variant="danger" disabled={busy || refundReference.trim().length < 3 || refundReason.trim().length < 3} onClick={() => void submitRefund()}>
+            <Button variant="outline" onClick={() => { setRefundOpen(false); setRefundFundsReturned(false) }}>Cancel</Button>
+            <Button variant="danger" disabled={busy || refundReference.trim().length < 3 || refundReason.trim().length < 3 || !refundFundsReturned} onClick={() => void submitRefund()}>
               {busy ? 'Recording…' : 'Confirm refund record'}
             </Button>
           </>
@@ -550,6 +553,10 @@ export function OrdersView() {
           <Field label="Reason (required)">
             <TextInput value={refundReason} onChange={(event) => setRefundReason(event.target.value)} maxLength={200} placeholder="Why was the customer refunded?" />
           </Field>
+          <label className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-current" checked={refundFundsReturned} onChange={(event) => setRefundFundsReturned(event.target.checked)} />
+            <span>I confirm the money has already been returned to the customer outside Klean POS.</span>
+          </label>
         </div>
       </Modal>
     </div>

@@ -69,7 +69,7 @@ export async function GET() {
                 COALESCE(sum(tendered_naira),0)::int AS tendered_naira,
                 COALESCE(sum(change_given_naira),0)::int AS change_given_naira
            FROM pos_order_payments
-          WHERE status = 'captured' AND created_at >= date_trunc('day', now())
+          WHERE status = 'captured' AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos')
           GROUP BY recorded_by_user_id, recorded_by_name, method
           ORDER BY total_naira DESC`,
       ),
@@ -97,13 +97,38 @@ export async function POST(request: Request) {
         throw new BadRequestError('Enter a valid opening cash float.')
       }
       const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 240) : ''
-      const result = await posPool.query<CashSessionRow>(
-        `INSERT INTO pos_cash_sessions
-          (restaurant_id, branch_id, staff_user_id, opened_by_user_id, opening_float_naira, notes)
-         VALUES ($1,$2,$3,$3,$4,$5) RETURNING *`,
-        [context.restaurantId, context.branchId, context.user.id, openingFloat, notes],
-      )
-      const session = result.rows[0]
+      const client = await posPool.connect()
+      let session: CashSessionRow | undefined
+      try {
+        await client.query('BEGIN')
+        // Serialize starts per staff member and branch so two fast taps or
+        // concurrent requests cannot create overlapping till sessions.
+        await client.query(
+          'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [`cash-session:${context.branchId}:${context.user.id}`],
+        )
+        const existing = await client.query<{ id: number }>(
+          `SELECT id FROM pos_cash_sessions
+            WHERE branch_id=$1 AND staff_user_id=$2 AND status='open'
+            LIMIT 1 FOR UPDATE`,
+          [context.branchId, context.user.id],
+        )
+        if (existing.rowCount) throw new BadRequestError('You already have an open cash session. Submit its cash count before starting another.')
+        const inserted = await client.query<CashSessionRow>(
+          `INSERT INTO pos_cash_sessions
+            (restaurant_id, branch_id, staff_user_id, opened_by_user_id, opening_float_naira, notes)
+           VALUES ($1,$2,$3,$3,$4,$5) RETURNING *`,
+          [context.restaurantId, context.branchId, context.user.id, openingFloat, notes],
+        )
+        session = inserted.rows[0]
+        await client.query('COMMIT')
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw error
+      } finally {
+        client.release()
+      }
+      if (!session) throw new BadRequestError('Could not open the cash session.')
       await audit(context.branchId, context.restaurantId, context.user.id, context.user.name, 'cash_session.opened', Number(session.id), {
         openingFloatNaira: openingFloat,
       })

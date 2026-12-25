@@ -107,8 +107,14 @@ async function scopedConnect(): Promise<PoolClient> {
   try {
     await applyScope(client, scope)
   } catch (error) {
-    await clearScope(client).catch(() => undefined)
-    client.release()
+    try {
+      await clearScope(client)
+      client.release()
+    } catch (resetError) {
+      // A connection with uncertain tenant/session state must never return to
+      // the pool. Passing an Error to pg releases and destroys that connection.
+      client.release(resetError instanceof Error ? resetError : new Error('Failed to reset tenant scope after setup error.'))
+    }
     throw error
   }
 
@@ -120,8 +126,11 @@ async function scopedConnect(): Promise<PoolClient> {
       if (released) return
       released = true
       void clearScope(client)
-        .catch((resetError) => console.error('[pos] Could not clear pooled tenant scope:', resetError))
-        .finally(() => originalRelease(error))
+        .then(() => originalRelease(error))
+        .catch((resetError) => {
+          console.error('[pos] Could not clear pooled tenant scope; discarding connection:', resetError)
+          originalRelease(resetError instanceof Error ? resetError : new Error('Failed to reset pooled tenant scope.'))
+        })
     },
   })
   return client

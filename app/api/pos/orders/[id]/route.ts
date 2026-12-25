@@ -28,7 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const id = Number((await params).id)
     if (!Number.isInteger(id) || id <= 0) throw new BadRequestError('Order not found.')
     const actor = { userId: context.user.id, name: context.user.name, role: context.actualRole }
-    const body = (await readJson(request)) as { action?: unknown; method?: unknown; amountPaidNaira?: unknown; reason?: unknown; reference?: unknown }
+    const body = (await readJson(request)) as { action?: unknown; method?: unknown; amountPaidNaira?: unknown; reason?: unknown; reference?: unknown; fundsReturned?: unknown }
 
     if (body.action === 'pay') {
       if (!FLOOR_ROLES.includes(actor.role)) throw new ApiAuthError('You cannot take payments for this order.', 403)
@@ -45,10 +45,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     if (body.action === 'refund') {
       if (!MANAGEMENT_ROLES.includes(actor.role)) throw new ApiAuthError('Only a manager can record a refund.', 403)
+      if (body.fundsReturned !== true) throw new BadRequestError('Confirm that the customer has already received the refund before recording it.')
       const order = await refundOrder(
         id,
         typeof body.reference === 'string' ? body.reference : '',
         typeof body.reason === 'string' ? body.reason : '',
+        true,
         actor,
       )
       return NextResponse.json({ order })

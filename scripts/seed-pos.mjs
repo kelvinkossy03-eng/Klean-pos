@@ -1,13 +1,22 @@
 // Seeds the Idera POS demo restaurant (menu, tables, settings, demo staff).
 // Safe to run repeatedly: it skips rows that already exist.
-import { randomBytes, scryptSync } from 'node:crypto'
+import { randomBytes, randomInt, scryptSync } from 'node:crypto'
 import pg from 'pg'
 import { hashPassword } from 'better-auth/crypto'
 
+// Demo data must never be seeded into a production database. Require two explicit
+// local-only acknowledgements so a copied command cannot silently create demo admins.
+if (process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production') {
+  throw new Error('Refusing to seed demo users in a production environment.')
+}
+if (process.env.ALLOW_DEMO_SEED !== 'true' ||
+    process.env.DEMO_SEED_CONFIRMATION !== 'I_UNDERSTAND_DEMO_ACCOUNTS_WILL_BE_CREATED') {
+  throw new Error('Set ALLOW_DEMO_SEED=true and DEMO_SEED_CONFIRMATION=I_UNDERSTAND_DEMO_ACCOUNTS_WILL_BE_CREATED to run this demo-only seed.')
+}
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.')
+
 const { Pool } = pg
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 })
-
-const DEMO_PASSWORD = 'Idera2026!'
 
 const settings = {
   restaurant: {
@@ -290,13 +299,13 @@ const tables = [
 ]
 
 const demoStaff = [
-  { code: 'IDR-001', name: 'Adebayo Ogunlesi', email: 'admin@idera.ng', role: 'admin', phone: '0801 234 5678', pin: '1234', nfc: '04A1B2C3D4E5F6' },
-  { code: 'IDR-002', name: 'Funmi Adeyemi', email: 'director@idera.ng', role: 'director', phone: '0802 345 6789', pin: '2345', nfc: null },
-  { code: 'IDR-003', name: 'Chinedu Okafor', email: 'manager@idera.ng', role: 'manager', phone: '0803 456 7890', pin: '3456', nfc: '04B2C3D4E5F6A7' },
-  { code: 'IDR-004', name: 'Tola Balogun', email: 'waiter@idera.ng', role: 'waiter', phone: '0804 567 8901', pin: '1111', nfc: '04F1E2D3C4B5A6' },
-  { code: 'IDR-005', name: 'Ngozi Eze', email: 'cashier@idera.ng', role: 'cashier', phone: '0805 678 9012', pin: '2222', nfc: null },
-  { code: 'IDR-006', name: 'Musa Ibrahim', email: 'kitchen@idera.ng', role: 'kitchen', phone: '0806 789 0123', pin: '5555', nfc: '04C3D4E5F6A7B8' },
-  { code: 'IDR-007', name: 'Kelechi Nwosu', email: 'bar@idera.ng', role: 'bar', phone: '0807 890 1234', pin: '6666', nfc: null },
+  { code: 'IDR-001', name: 'Adebayo Ogunlesi', email: 'admin@idera.ng', role: 'admin', phone: '0801 234 5678', nfc: true },
+  { code: 'IDR-002', name: 'Funmi Adeyemi', email: 'director@idera.ng', role: 'director', phone: '0802 345 6789', nfc: null },
+  { code: 'IDR-003', name: 'Chinedu Okafor', email: 'manager@idera.ng', role: 'manager', phone: '0803 456 7890', nfc: true },
+  { code: 'IDR-004', name: 'Tola Balogun', email: 'waiter@idera.ng', role: 'waiter', phone: '0804 567 8901', nfc: true },
+  { code: 'IDR-005', name: 'Ngozi Eze', email: 'cashier@idera.ng', role: 'cashier', phone: '0805 678 9012', nfc: null },
+  { code: 'IDR-006', name: 'Musa Ibrahim', email: 'kitchen@idera.ng', role: 'kitchen', phone: '0806 789 0123', nfc: true },
+  { code: 'IDR-007', name: 'Kelechi Nwosu', email: 'bar@idera.ng', role: 'bar', phone: '0807 890 1234', nfc: null },
 ]
 
 function hashPin(pin) {
@@ -370,13 +379,16 @@ async function seedStaff(client) {
       continue
     }
     const userId = randomBytes(16).toString('hex')
+    const temporaryPassword = randomBytes(24).toString('base64url')
+    const temporaryPin = randomInt(100000, 1000000).toString()
+    const nfcUid = person.nfc ? randomBytes(7).toString('hex').toUpperCase() : null
     const now = new Date()
     await client.query(
       `INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt")
        VALUES ($1,$2,$3,true,$4,$4)`,
       [userId, person.name, person.email, now],
     )
-    const hashed = await hashPassword(DEMO_PASSWORD)
+    const hashed = await hashPassword(temporaryPassword)
     await client.query(
       `INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt")
        VALUES ($1,$2,'credential',$3,$4,$5,$5)`,
@@ -385,9 +397,13 @@ async function seedStaff(client) {
     await client.query(
       `INSERT INTO staff_profiles (user_id, staff_code, role, status, phone, pin_hash, pin_updated_at, nfc_uid)
        VALUES ($1,$2,$3,'active',$4,$5,$6,$7)`,
-      [userId, person.code, person.role, person.phone, hashPin(person.pin), now, person.nfc],
+      [userId, person.code, person.role, person.phone, hashPin(temporaryPin), now, nfcUid],
     )
-    console.log(`staff: created ${person.email} (${person.role}, PIN ${person.pin})`)
+    if (process.env.PRINT_DEMO_CREDENTIALS === 'true') {
+      console.log(`DEMO LOGIN — ${person.email} — password: ${temporaryPassword} — PIN: ${temporaryPin}${nfcUid ? ` — NFC UID: ${nfcUid}` : ''}`)
+    } else {
+      console.log(`staff: created ${person.email} (${person.role}); credentials generated randomly and not printed`)
+    }
   }
 }
 
