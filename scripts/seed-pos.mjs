@@ -399,7 +399,11 @@ async function seedStaff(client) {
        VALUES ($1,$2,$3,'active',$4,$5,$6,$7)`,
       [userId, person.code, person.role, person.phone, hashPin(temporaryPin), now, nfcUid],
     )
-    if (process.env.PRINT_DEMO_CREDENTIALS === 'true') {\n      console.log(`DEMO LOGIN — ${person.email} — password: ${temporaryPassword} — PIN: ${temporaryPin}${nfcUid ? ` — NFC UID: ${nfcUid}` : ''}`)\n    } else {\n      console.log(`staff: created ${person.email} (${person.role}); credentials generated randomly and not printed`)\n    }
+    if (process.env.PRINT_DEMO_CREDENTIALS === 'true') {
+      console.log(`DEMO LOGIN — ${person.email} — password: ${temporaryPassword} — PIN: ${temporaryPin}${nfcUid ? ` — NFC UID: ${nfcUid}` : ''}`)
+    } else {
+      console.log(`staff: created ${person.email} (${person.role}); credentials generated randomly and not printed`)
+    }
   }
 }
 
