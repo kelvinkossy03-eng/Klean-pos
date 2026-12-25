@@ -7,7 +7,7 @@ import { getPairedDevice } from '@/lib/pos/session'
 import { getPosSettings } from '@/lib/pos/settings'
 import { verifyPin } from '@/lib/pos/pin'
 import type { StaffRole } from '@/lib/pos/types'
-import { checkRateLimit, clientKey } from '@/lib/server/rate-limit'
+import { clearRateLimit, clientKey, isRateLimited, recordRateLimitFailure } from '@/lib/server/rate-limit'
 
 export async function POST(request: Request) {
   try {
@@ -27,8 +27,10 @@ export async function POST(request: Request) {
     if (settings.operation.staffIdentification === 'pin' || settings.operation.staffIdentification === 'account' || settings.devices.terminalAuth === 'pin') {
       throw new BadRequestError('NFC sign-in is switched off here. Use your staff PIN instead.')
     }
-    if (!(await checkRateLimit(`nfc-ip:${clientKey(request)}`, 30, 5 * 60 * 1000)).allowed || !(await checkRateLimit(`nfc:${device.restaurantId}:${uid}`, 8, 5 * 60 * 1000)).allowed) {
-      return NextResponse.json({ error: 'Too many card attempts. Wait a few minutes and try again.' }, { status: 429 })
+    const ipLimitKey = `nfc-ip:${clientKey(request)}`
+    const cardLimitKey = `nfc:${device.restaurantId}:${uid}`
+    if (await isRateLimited(ipLimitKey, 120, 5 * 60 * 1000) || await isRateLimited(cardLimitKey, 8, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: 'Too many incorrect card attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
     const result = await pool.query<{ user_id: string; status: string; role: StaffRole; pin_hash: string | null }>(
@@ -41,7 +43,14 @@ export async function POST(request: Request) {
       [uid, device.branchId, device.restaurantId],
     )
     const staff = result.rows[0]
-    if (!staff || !verifyPin(pin, staff.pin_hash)) throw new BadRequestError('Card or staff PIN is incorrect.')
+    if (!staff || !verifyPin(pin, staff.pin_hash)) {
+      await Promise.all([
+        recordRateLimitFailure(ipLimitKey, 120, 5 * 60 * 1000),
+        recordRateLimitFailure(cardLimitKey, 8, 5 * 60 * 1000),
+      ])
+      throw new BadRequestError('Card or staff PIN is incorrect.')
+    }
+    await Promise.all([clearRateLimit(ipLimitKey), clearRateLimit(cardLimitKey)])
     if (staff.status === 'pending') throw new BadRequestError('Your staff account is still waiting for manager approval.')
     if (staff.status !== 'active') throw new BadRequestError('Your staff account is suspended. Speak to your manager.')
     if (staff.role === 'cashier' && !settings.operation.cashierEnabled) {
