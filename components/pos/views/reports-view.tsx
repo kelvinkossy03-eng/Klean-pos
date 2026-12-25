@@ -2,7 +2,7 @@
 
 import useSWR from 'swr'
 import { useState } from 'react'
-import { ChartColumn } from 'lucide-react'
+import { ChartColumn, Printer } from 'lucide-react'
 import { usePos } from '@/components/pos/app-context'
 import { CashReconciliationPanel } from '@/components/pos/views/cash-reconciliation-panel'
 import { Card, EmptyState, SectionHeading, Spinner } from '@/components/pos/ui'
@@ -60,11 +60,12 @@ export function ReportsView() {
 
   return (
     <div className="space-y-6">
-      <SectionHeading
-        eyebrow="Today"
-        title="Reports"
-        description="Sales, payment mix and staff numbers for the current trading day. Refreshes while you watch."
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionHeading eyebrow="Today" title="Reports" description="Sales, payment mix and staff numbers for the current trading day. Refreshes while you watch." />
+        <button type="button" onClick={() => window.print()} className="no-print inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground">
+          <Printer className="size-4" aria-hidden="true" /> Print management report
+        </button>
+      </div>
 
       {error && !report ? (
         <Card>
@@ -291,9 +292,9 @@ function SalesHistoryPanel() {
  const report=data?.report
  const preset=(n:number)=>{const d=new Date(`${today}T12:00:00+01:00`);d.setDate(d.getDate()-n+1);setStart(d.toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'}));setEnd(today)}
  const csv=()=>{if(!report)return;const rows=[['Order','Date','Staff','Guest','Items','Payment','Status','Total'],...report.orders.map(o=>[o.orderNumber,new Date(o.createdAt).toLocaleString('en-GB',{timeZone:'Africa/Lagos'}),o.staffName,o.guestName??'',o.items,o.paymentMethod??'',`${o.paymentStatus}/${o.status}`,String(o.totalNaira)])];const content=rows.map(r=>r.map(v=>`"${String(v).replaceAll('"','""')}"`).join(',')).join('\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv'}));const a=document.createElement('a');a.href=url;a.download=`klean-sales-${start}-${end}.csv`;a.click();URL.revokeObjectURL(url)}
- return <section className="space-y-4"><SectionHeading eyebrow="Full sales ledger" title="Sales history" description="Compare dates, staff performance and individual transactions."/><Card className="space-y-4">
- <div className="flex flex-wrap gap-2">{[['Today',1],['Yesterday',0],['7 days',7],['30 days',30]].map(([label,n])=><button key={String(label)} onClick={()=>{if(n===0){const d=new Date(`${today}T12:00:00+01:00`);d.setDate(d.getDate()-1);const v=d.toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'});setStart(v);setEnd(v)}else preset(Number(n))}} className="rounded-lg border border-border px-3 py-2 text-xs">{label}</button>)}</div>
- <div className="flex flex-wrap items-end gap-3"><label className="grid gap-1 text-xs">From<input type="date" value={start} max={end} onChange={e=>setStart(e.target.value)} className="rounded-lg border border-border bg-background p-2"/></label><label className="grid gap-1 text-xs">To<input type="date" value={end} min={start} max={today} onChange={e=>setEnd(e.target.value)} className="rounded-lg border border-border bg-background p-2"/></label><button onClick={csv} disabled={!report?.orders.length} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-40">Export CSV</button></div>
+ return <section className="space-y-4 report-print-history"><div className="no-print"><SectionHeading eyebrow="Full sales ledger" title="Sales history" description="Compare dates, staff performance and individual transactions."/></div><Card className="space-y-4"><div className="hidden print:block"><h1 className="text-xl font-bold">Klean POS · Sales report</h1><p className="text-sm">Period: {start} to {end}</p></div>
+ <div className="no-print flex flex-wrap gap-2">{[['Today',1],['Yesterday',0],['7 days',7],['30 days',30]].map(([label,n])=><button key={String(label)} onClick={()=>{if(n===0){const d=new Date(`${today}T12:00:00+01:00`);d.setDate(d.getDate()-1);const v=d.toLocaleDateString('en-CA',{timeZone:'Africa/Lagos'});setStart(v);setEnd(v)}else preset(Number(n))}} className="rounded-lg border border-border px-3 py-2 text-xs">{label}</button>)}</div>
+ <div className="no-print flex flex-wrap items-end gap-3"><label className="grid gap-1 text-xs">From<input type="date" value={start} max={end} onChange={e=>setStart(e.target.value)} className="rounded-lg border border-border bg-background p-2"/></label><label className="grid gap-1 text-xs">To<input type="date" value={end} min={start} max={today} onChange={e=>setEnd(e.target.value)} className="rounded-lg border border-border bg-background p-2"/></label><button onClick={csv} disabled={!report?.orders.length} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-40">Export CSV</button></div>
  {error&&!report?<p className="text-sm text-destructive">{error.message}</p>:isLoading&&!report?<div className="flex gap-2 text-sm"><Spinner/>Loading sales…</div>:report?<>
  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[['Revenue',formatNaira(report.revenueNaira)],['Orders',String(report.orderCount)],['Paid',String(report.paidCount)],['Unpaid',formatNaira(report.unpaidNaira)]].map(([k,v])=><div key={k} className="rounded-xl bg-background/60 p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="mt-1 font-mono text-lg font-semibold">{v}</p></div>)}</div>
  <div><h3 className="mb-2 text-sm font-semibold">Sales by staff</h3><div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="py-2">Staff</th><th>Orders</th><th>Paid</th><th className="text-right">Sales</th></tr></thead><tbody className="divide-y divide-border">{report.staffSales.map((r,i)=><tr key={r.staffName}><td className="py-2">{i+1}. {r.staffName}</td><td>{r.orders}</td><td>{r.paidOrders}</td><td className="text-right font-mono">{formatNaira(r.totalNaira)}</td></tr>)}</tbody></table></div></div>
