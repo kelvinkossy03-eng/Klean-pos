@@ -341,7 +341,7 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
     allowedTypes: { phone: true, tablet: true, terminal: true },
     terminalAuth: 'pin_or_nfc',
     terminalLogin: 'grid',
-    autoLockMinutes: 15,
+    autoLockMinutes: 0,
   },
   staff: {
     selfSignUp: true,
