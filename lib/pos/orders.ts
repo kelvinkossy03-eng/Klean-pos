@@ -1184,9 +1184,11 @@ export async function refundOrder(
   orderId: number,
   reference: string,
   reason: string,
+  fundsReturned: boolean,
   actor: Actor,
 ): Promise<PosOrder> {
   if (!MANAGEMENT_ROLES.includes(actor.role)) throw new BadRequestError('Only a manager can record a refund.')
+  if (fundsReturned !== true) throw new BadRequestError('Confirm that the customer has already received the refund before recording it.')
   const normalizedReference = reference.trim().slice(0, 120)
   const normalizedReason = reason.trim().slice(0, 200)
   if (normalizedReference.length < 3) throw new BadRequestError('Enter the bank, POS reversal, or cash refund reference.')
