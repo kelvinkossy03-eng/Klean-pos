@@ -256,6 +256,7 @@ export interface PosSettings {
     printReceiptAfterPayment: boolean
     showStaffName: boolean
     showVatLine: boolean
+    paperWidth: 58 | 80
   }
   operations: {
     allowItemNotes: boolean
@@ -367,6 +368,7 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
     printReceiptAfterPayment: false,
     showStaffName: true,
     showVatLine: true,
+    paperWidth: 80,
   },
   operations: {
     allowItemNotes: true,
@@ -540,6 +542,7 @@ export interface PrintJobView {
 }
 
 export interface PrintPayload {
+  paperWidth?: 58 | 80
   restaurantName: string
   branch: string
   address: string
