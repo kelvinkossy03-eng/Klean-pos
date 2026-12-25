@@ -26,6 +26,10 @@ test('PIN and NFC share one per-staff lockout identity and do not clear the shar
   assert.ok(nfc.includes('staff-auth:${device.restaurantId}:${accountIdentity}'))
   assert.doesNotMatch(pin, /clearRateLimit\(ipLimitKey\)/)
   assert.doesNotMatch(nfc, /clearRateLimit\(ipLimitKey\)/)
+  assert.ok(pin.includes('staff-auth-ip:${clientKey(request)}'))
+  assert.ok(nfc.includes('staff-auth-ip:${clientKey(request)}'))
+  assert.match(pin, /checkRateLimit\(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS\)/)
+  assert.match(nfc, /checkRateLimit\(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS\)/)
 })
 
 test('tenant-scoped pooled connections are destroyed if tenant cleanup fails', () => {
