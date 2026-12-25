@@ -75,3 +75,9 @@ test('cash sessions use Lagos business-day boundaries and serialize concurrent o
   assert.match(cash, /pg_advisory_xact_lock/)
   assert.match(cash, /already have an open cash session/)
 })
+
+test('PostgreSQL connection configuration explicitly preserves hostname verification', () => {
+  const db = read('lib/db/index.ts')
+  assert.match(db, /url\.searchParams\.set\('sslmode', 'verify-full'\)/)
+  assert.match(db, /mode === 'prefer' \|\| mode === 'require' \|\| mode === 'verify-ca'/)
+})
