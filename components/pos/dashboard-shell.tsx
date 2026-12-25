@@ -37,7 +37,6 @@ import { StaffView } from '@/components/pos/views/staff-view'
 import { StationView } from '@/components/pos/views/station-view'
 import { TerminalView } from '@/components/pos/views/terminal-view'
 import {
-  clearOfflineShell,
   loadCatalogSnapshot,
   loadQueue,
   makeOfflineOrderNumber,
@@ -167,7 +166,6 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
       void authClient
         .signOut()
         .catch(() => undefined)
-        .then(() => clearOfflineShell())
         .finally(() => window.location.assign('/sign-in?locked=1'))
     }, 10_000)
     return () => {

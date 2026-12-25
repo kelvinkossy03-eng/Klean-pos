@@ -55,3 +55,37 @@ export function clientKey(request: Request) {
   const ip = forwarded?.split(',').map((part) => part.trim()).filter(Boolean).at(-1)
   return ip && ip.length <= 64 ? ip : 'unknown'
 }
+
+
+/** Read the current failure window without consuming an attempt. */
+export async function isRateLimited(key: string, limit: number, windowMs: number): Promise<boolean> {
+  const keyHash = createHash('sha256').update(key).digest('hex')
+  try {
+    const result = await pool.query<{ attempts: number; window_started_at: Date; blocked_until: Date | null }>(
+      'SELECT attempts, window_started_at, blocked_until FROM pos_auth_rate_limits WHERE key_hash = $1 LIMIT 1',
+      [keyHash],
+    )
+    const row = result.rows[0]
+    if (!row) return false
+    if (row.blocked_until && row.blocked_until.getTime() > Date.now()) return true
+    return row.window_started_at.getTime() > Date.now() - windowMs && row.attempts >= limit
+  } catch (error) {
+    console.error('[security] Could not inspect authentication rate limit; rejecting authentication attempt.', error)
+    return true
+  }
+}
+
+/** Consume one failed-authentication attempt. Successful logins must not be counted. */
+export async function recordRateLimitFailure(key: string, limit: number, windowMs: number): Promise<void> {
+  await checkRateLimit(key, limit, windowMs)
+}
+
+/** Clear a failure window after a successful authentication. */
+export async function clearRateLimit(key: string): Promise<void> {
+  const keyHash = createHash('sha256').update(key).digest('hex')
+  try {
+    await pool.query('DELETE FROM pos_auth_rate_limits WHERE key_hash = $1', [keyHash])
+  } catch (error) {
+    console.error('[security] Could not clear authentication failure counter.', error)
+  }
+}
