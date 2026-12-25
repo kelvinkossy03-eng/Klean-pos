@@ -401,33 +401,6 @@ export function TerminalView() {
         </Field>
       </div>
 
-      {orderType === 'dine_in' && settings.operation.platesEnabled && (
-        <div className="rounded-xl border border-border p-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div>
-              <span className="text-sm font-semibold">Guest plates</span>
-              <p className="text-xs text-muted-foreground">Each plate has its own items. Switch plates to review or edit.</p>
-            </div>
-            <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">Plate {activePlate}</span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {Array.from({ length: Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) }, (_, index) => index + 1).map((plate) => {
-              const count = cart.filter((line) => line.plateNumber === plate).reduce((sum, line) => sum + line.quantity, 0)
-              return (
-                <button key={plate} type="button" onClick={() => setActivePlate(plate)} aria-pressed={activePlate === plate}
-                  className={cn('flex h-10 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold', activePlate === plate ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground')}>
-                  Plate {plate}
-                  <span className={cn('rounded-full px-1.5 py-0.5 text-[10px]', activePlate === plate ? 'bg-primary-foreground/20' : 'bg-secondary')}>{count}</span>
-                </button>
-              )
-            })}
-            <button type="button" onClick={() => setActivePlate(Math.min(40, Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) + 1))}
-              disabled={Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) >= 40}
-              className="h-10 rounded-lg border border-dashed border-primary px-3 text-xs font-semibold text-primary">+ Add plate</button>
-          </div>
-        </div>
-      )}
-
       {cart.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center">
           <ShoppingBag className="mx-auto size-5 text-primary" aria-hidden="true" />
@@ -596,6 +569,40 @@ export function TerminalView() {
           />
         </div>
       </div>
+
+      {orderType === 'dine_in' && settings.operation.platesEnabled && (
+        <section aria-label="Guest plates" className="rounded-2xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">Choose a guest plate</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Select a plate first, then tap the food below to add it to that guest.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActivePlate(Math.min(40, Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) + 1))}
+              disabled={Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) >= 40}
+              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Add plate
+            </button>
+          </div>
+          <div className="mt-3">
+            <label htmlFor="active-guest-plate" className="mb-1.5 block text-xs font-semibold text-muted-foreground">Current plate</label>
+            <select
+              id="active-guest-plate"
+              value={activePlate}
+              onChange={(event) => setActivePlate(Number(event.target.value))}
+              className="focus-frame h-12 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold outline-none sm:max-w-xs"
+            >
+              {Array.from({ length: Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) }, (_, index) => index + 1).map((plate) => {
+                const count = cart.filter((line) => line.plateNumber === plate).reduce((sum, line) => sum + line.quantity, 0)
+                return <option key={plate} value={plate}>Plate {plate} · {count} item{count === 1 ? '' : 's'}</option>
+              })}
+            </select>
+          </div>
+        </section>
+      )}
 
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
         <button
