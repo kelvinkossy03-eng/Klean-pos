@@ -6,11 +6,12 @@ function Naira({ amount }: { amount: number }) {
   return <>₦{Math.round(amount).toLocaleString('en-NG')}</>
 }
 
-export function PrintSheet({ payload, paperWidth = 80 }: { payload: PrintPayload; paperWidth?: 58 | 80 }) {
+export function PrintSheet({ payload, paperWidth }: { payload: PrintPayload; paperWidth?: 58 | 80 }) {
+  const resolvedPaperWidth = paperWidth ?? payload.paperWidth ?? 80
   const isReceipt = payload.paymentStatus !== undefined || payload.totalNaira !== undefined
   return (
-    <div className="print-sheet" data-paper-width={paperWidth} aria-hidden="true">
-      <div style={{ width: `calc(${paperWidth}mm - 6mm)`, maxWidth: '100%', margin: '0 auto' }}>
+    <div className="print-sheet" data-paper-width={resolvedPaperWidth} aria-hidden="true">
+      <div style={{ width: `calc(${resolvedPaperWidth}mm - 6mm)`, maxWidth: '100%', margin: '0 auto' }}>
         <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '14px', letterSpacing: '0.04em' }}>
           {payload.restaurantName}
         </div>
