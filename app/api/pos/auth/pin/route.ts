@@ -7,7 +7,7 @@ import { verifyPin } from '@/lib/pos/pin'
 import { getPairedDevice } from '@/lib/pos/session'
 import { getPosSettings } from '@/lib/pos/settings'
 import type { StaffRole } from '@/lib/pos/types'
-import { checkRateLimit, clientKey } from '@/lib/server/rate-limit'
+import { clearRateLimit, clientKey, isRateLimited, recordRateLimitFailure } from '@/lib/server/rate-limit'
 
 export async function POST(request: Request) {
   try {
@@ -33,8 +33,10 @@ export async function POST(request: Request) {
     }
 
     const identifier = staffId !== null ? `id:${staffId}` : staffCode
-    if (!(await checkRateLimit(`pin-ip:${clientKey(request)}`, 30, 5 * 60 * 1000)).allowed || !(await checkRateLimit(`pin:${pairedDevice.restaurantId}:${identifier}`, 8, 5 * 60 * 1000)).allowed) {
-      return NextResponse.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, { status: 429 })
+    const ipLimitKey = `pin-ip:${clientKey(request)}`
+    const staffLimitKey = `pin:${pairedDevice.restaurantId}:${identifier}`
+    if (await isRateLimited(ipLimitKey, 120, 5 * 60 * 1000) || await isRateLimited(staffLimitKey, 8, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: 'Too many incorrect sign-in attempts. Wait a few minutes and try again.' }, { status: 429 })
     }
 
     const result = await pool.query<{ user_id: string; status: string; pin_hash: string | null; role: StaffRole }>(
@@ -46,7 +48,14 @@ export async function POST(request: Request) {
         : [staffCode, pairedDevice.branchId, pairedDevice.restaurantId],
     )
     const row = result.rows[0]
-    if (!row || !verifyPin(pin, row.pin_hash)) throw new BadRequestError('Staff code or PIN is incorrect.')
+    if (!row || !verifyPin(pin, row.pin_hash)) {
+      await Promise.all([
+        recordRateLimitFailure(ipLimitKey, 120, 5 * 60 * 1000),
+        recordRateLimitFailure(staffLimitKey, 8, 5 * 60 * 1000),
+      ])
+      throw new BadRequestError('Staff code or PIN is incorrect.')
+    }
+    await Promise.all([clearRateLimit(ipLimitKey), clearRateLimit(staffLimitKey)])
     if (row.status === 'pending') throw new BadRequestError('Your account is still waiting for manager approval.')
     if (row.status !== 'active') throw new BadRequestError('Your account is suspended. Speak to your manager.')
 
