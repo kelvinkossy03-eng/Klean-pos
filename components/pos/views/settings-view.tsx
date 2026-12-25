@@ -525,6 +525,14 @@ export function SettingsView() {
             <h2 className="font-display text-xl font-semibold tracking-tight">Receipts</h2>
             <SaveButton section="receipts" />
           </div>
+          <div className="mt-3 max-w-xs">
+            <Field label="Customer receipt paper width">
+              <SelectInput value={draft.receipts.paperWidth} onChange={(event) => patchSection('receipts', { paperWidth: Number(event.target.value) === 58 ? 58 : 80 })}>
+                <option value={58}>58 mm thermal roll</option>
+                <option value={80}>80 mm thermal roll</option>
+              </SelectInput>
+            </Field>
+          </div>
           <div className="mt-2 rounded-xl border border-border bg-background/40 px-4 py-1">
             <Toggle label="Print receipt after payment" checked={draft.receipts.printReceiptAfterPayment} onChange={(value) => patchSection('receipts', { printReceiptAfterPayment: value })} />
             <Toggle label="Show staff name on receipts" checked={draft.receipts.showStaffName} onChange={(value) => patchSection('receipts', { showStaffName: value })} />
