@@ -572,34 +572,44 @@ export function TerminalView() {
 
       {orderType === 'dine_in' && settings.operation.platesEnabled && (
         <section aria-label="Guest plates" className="rounded-2xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-sm font-semibold">Choose a guest plate</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">Select a plate first, then tap the food below to add it to that guest.</p>
+              <p className="text-sm font-semibold">Guest plates</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">Tap a plate to switch guests. New food goes to the selected plate.</p>
             </div>
             <button
               type="button"
               onClick={() => setActivePlate(Math.min(40, Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) + 1))}
               disabled={Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) >= 40}
-              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-sm font-bold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:opacity-40"
             >
               <Plus className="size-4" aria-hidden="true" />
               Add plate
             </button>
           </div>
-          <div className="mt-3">
-            <label htmlFor="active-guest-plate" className="mb-1.5 block text-xs font-semibold text-muted-foreground">Current plate</label>
-            <select
-              id="active-guest-plate"
-              value={activePlate}
-              onChange={(event) => setActivePlate(Number(event.target.value))}
-              className="focus-frame h-12 w-full rounded-xl border border-border bg-card px-3 text-sm font-semibold outline-none sm:max-w-xs"
-            >
-              {Array.from({ length: Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) }, (_, index) => index + 1).map((plate) => {
-                const count = cart.filter((line) => line.plateNumber === plate).reduce((sum, line) => sum + line.quantity, 0)
-                return <option key={plate} value={plate}>Plate {plate} · {count} item{count === 1 ? '' : 's'}</option>
-              })}
-            </select>
+          <div className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1 no-scrollbar" role="group" aria-label="Switch guest plate">
+            {Array.from({ length: Math.max(1, ...cart.map((line) => line.plateNumber), activePlate) }, (_, index) => index + 1).map((plate) => {
+              const count = cart.filter((line) => line.plateNumber === plate).reduce((sum, line) => sum + line.quantity, 0)
+              return (
+                <button
+                  key={plate}
+                  type="button"
+                  onClick={() => setActivePlate(plate)}
+                  aria-pressed={activePlate === plate}
+                  className={cn(
+                    'flex h-12 min-w-[88px] shrink-0 flex-col items-center justify-center rounded-xl border px-3 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                    activePlate === plate
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card text-foreground hover:border-primary/50',
+                  )}
+                >
+                  <span>Plate {plate}</span>
+                  <span className={cn('text-[10px] font-medium', activePlate === plate ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
+                    {count} item{count === 1 ? '' : 's'}
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </section>
       )}
