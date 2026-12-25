@@ -20,7 +20,6 @@ import {
   WifiOff,
   X,
 } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
 import { SignOutButton } from '@/components/auth/sign-out-button'
 import { PosAppContext, postJson, type OrderDraft, type PosAppValue, type SubmitOrderResult, type ViewId } from '@/components/pos/app-context'
 import { PrintSheet } from '@/components/pos/print-sheet'
@@ -163,8 +162,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
     const timer = window.setInterval(() => {
       if (Date.now() - lastActivity < autoLockMinutes * 60 * 1000) return
       window.clearInterval(timer)
-      void authClient
-        .signOut()
+      void fetch('/api/pos/sign-out', { method: 'POST', credentials: 'include' })
         .catch(() => undefined)
         .finally(() => window.location.assign('/sign-in?locked=1'))
     }, 10_000)
