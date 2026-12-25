@@ -7,7 +7,7 @@ import { getPairedDevice } from '@/lib/pos/session'
 import { getPosSettings } from '@/lib/pos/settings'
 import { verifyPin } from '@/lib/pos/pin'
 import type { StaffRole } from '@/lib/pos/types'
-import { clearRateLimit, clientKey, isRateLimited, recordRateLimitFailure } from '@/lib/server/rate-limit'
+import { checkRateLimit, clearRateLimit, clientKey } from '@/lib/server/rate-limit'
 
 const RATE_WINDOW_MS = 5 * 60 * 1000
 const IP_ATTEMPT_LIMIT = 120
@@ -42,22 +42,24 @@ export async function POST(request: Request) {
       [uid, device.branchId, device.restaurantId],
     )
     const staff = result.rows[0]
-    const ipLimitKey = `nfc-ip:${clientKey(request)}`
+    const ipLimitKey = `staff-auth-ip:${clientKey(request)}`
     const accountIdentity = staff?.user_id ?? `card:${uid}`
     // Use the same account-level key regardless of whether the user signs in
     // with a PIN grid, staff code or NFC card.
     const staffLimitKey = `staff-auth:${device.restaurantId}:${accountIdentity}`
 
-    if (await isRateLimited(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS) ||
-        await isRateLimited(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS)) {
-      return NextResponse.json({ error: 'Too many incorrect card attempts. Wait a few minutes and try again.' }, { status: 429 })
+    // Consume attempts atomically before doing expensive PIN verification.
+    // This same IP bucket is used by PIN sign-in to prevent method switching.
+    const ipLimit = await checkRateLimit(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS)
+    if (!ipLimit.allowed) {
+      return NextResponse.json({ error: 'Too many sign-in attempts from this device/network. Wait a few minutes and try again.' }, { status: 429 })
+    }
+    const staffLimit = await checkRateLimit(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS)
+    if (!staffLimit.allowed) {
+      return NextResponse.json({ error: 'Too many attempts for this staff account. Wait a few minutes and try again.' }, { status: 429 })
     }
 
     if (!staff || !verifyPin(pin, staff.pin_hash)) {
-      await Promise.all([
-        recordRateLimitFailure(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS),
-        recordRateLimitFailure(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS),
-      ])
       throw new BadRequestError('Card or staff PIN is incorrect.')
     }
     await clearRateLimit(staffLimitKey)
