@@ -23,5 +23,7 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Static production safety regression tests
+        run: pnpm test:safety
       - name: TypeScript check
         run: pnpm typecheck
