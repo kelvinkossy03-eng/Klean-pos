@@ -360,10 +360,12 @@ function buildKotPayload(args: {
   createdAt: string
   ticketNumber: string
   stationLabel: string
+  paperWidth: 58 | 80
   items: { quantity: number; name: string; plateNumber?: number; options: string[]; notes: string }[]
   footer: string
 }): PrintPayload {
   return {
+    paperWidth: args.paperWidth,
     restaurantName: args.settings.restaurant.name,
     branch: args.settings.restaurant.branch,
     address: args.settings.restaurant.address,
@@ -383,6 +385,7 @@ function buildKotPayload(args: {
 
 function buildReceiptPayload(order: PosOrder, settings: PosSettings): PrintPayload {
   return {
+    paperWidth: settings.receipts.paperWidth,
     restaurantName: settings.restaurant.name,
     branch: settings.restaurant.branch,
     address: settings.restaurant.address,
@@ -749,6 +752,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
       const stationConfig = settings.stations[station]
       const payload = buildKotPayload({
         settings,
+        paperWidth: stationConfig.paperWidth,
         orderNumber: orderRow.order_number,
         orderType: input.orderType,
         tableLabel,
@@ -919,6 +923,7 @@ export async function applyTicketAction(ticketId: number, action: TicketAction, 
       const stationLabel = ticket.station === 'kitchen' ? 'KITCHEN' : 'BAR'
       const payload = buildKotPayload({
         settings,
+        paperWidth: settings.stations[ticket.station].paperWidth,
         orderNumber: order.orderNumber,
         orderType: order.orderType,
         tableLabel: order.tableLabel,
@@ -1098,8 +1103,8 @@ export async function payOrder(
   if (full && settings.receipts.printReceiptAfterPayment) {
     await posPool.query(
       `INSERT INTO pos_print_jobs (order_id, ticket_id, station, job_type, status, copies, paper_width, payload, created_at)
-       VALUES ($1,NULL,'cashier','receipt','pending',1,80,$2::jsonb,$3)`,
-      [orderId, JSON.stringify(buildReceiptPayload(full, settings)), new Date()],
+       VALUES ($1,NULL,'cashier','receipt','pending',1,$3,$2::jsonb,$4)`,
+      [orderId, JSON.stringify(buildReceiptPayload(full, settings)), settings.receipts.paperWidth, new Date()],
     )
   }
   return (await getOrderById(orderId))!
@@ -1322,7 +1327,7 @@ export async function queueReceiptJob(orderId: number): Promise<void> {
   if (!order) return
   await posPool.query(
     `INSERT INTO pos_print_jobs (order_id, ticket_id, station, job_type, status, copies, paper_width, payload, created_at)
-     VALUES ($1,NULL,'cashier','receipt','pending',1,80,$2::jsonb,now())`,
-    [orderId, JSON.stringify(buildReceiptPayload(order, settings))],
+     VALUES ($1,NULL,'cashier','receipt','pending',1,$3,$2::jsonb,now())`,
+    [orderId, JSON.stringify(buildReceiptPayload(order, settings)), settings.receipts.paperWidth],
   )
 }
