@@ -397,8 +397,8 @@ export function SettingsView() {
               <option value="code">Staff code entry</option>
             </SelectInput>
           </Field>
-          <Field label="Auto-lock after (minutes)">
-            <TextInput type="number" min={1} max={240} value={draft.devices.autoLockMinutes} onChange={(event) => patchSection('devices', { autoLockMinutes: numberValue(event.target.value, 15) })} />
+          <Field label="Auto-lock after inactivity (minutes)" hint="Set to 0 to keep a shared terminal signed in between staff shifts. Staff still sign in with their own PIN.">
+            <TextInput type="number" min={0} max={240} value={draft.devices.autoLockMinutes} onChange={(event) => patchSection('devices', { autoLockMinutes: numberValue(event.target.value, 0) })} />
           </Field>
         </div>
         <div className="mt-2 rounded-xl border border-border bg-background/40 px-4 py-1">
