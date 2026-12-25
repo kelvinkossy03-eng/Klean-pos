@@ -176,22 +176,40 @@ dialog[open] {
 }
 
 @media print {
-  body {
-    background: #fff !important;
-    color: #000 !important;
-  }
+  @page { margin: 4mm; }
+  body { background: #fff !important; color: #000 !important; }
   .print-sheet {
     display: block !important;
     position: absolute;
-    inset: 0;
+    inset: 0 auto auto 0;
+    width: 72mm;
+    max-width: 100%;
     background: #fff;
     color: #000;
     font-family: ui-monospace, 'DM Mono', monospace;
-    padding: 8mm;
+    padding: 2mm;
+    font-size: 11px;
   }
-  .app-shell {
-    display: none !important;
+  .print-sheet[data-paper-width="58"] { width: 52mm; }
+  .print-sheet[data-paper-width="80"] { width: 74mm; }
+  .app-shell { display: none !important; }
+  body:has(.report-print-root) .app-shell { display: block !important; }
+  body:has(.report-print-root) .app-shell * { visibility: hidden !important; }
+  body:has(.report-print-root) .report-print-root,
+  body:has(.report-print-root) .report-print-root * { visibility: visible !important; }
+  body:has(.report-print-root) .report-print-root {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    padding: 8mm !important;
+    color: #000 !important;
+    background: #fff !important;
   }
+  .no-print { display: none !important; }
+  .report-print-root .overflow-x-auto { overflow: visible !important; }
+  .report-print-root table { width: 100% !important; min-width: 0 !important; border-collapse: collapse; }
+  .report-print-root th, .report-print-root td { border-bottom: 1px solid #bbb; padding: 5px 3px !important; color: #000 !important; }
+  .report-print-root .text-muted-foreground { color: #444 !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
