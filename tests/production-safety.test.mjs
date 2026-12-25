@@ -10,8 +10,8 @@ const read = (path) => readFileSync(resolve(root, path), 'utf8')
 test('demo seed is opt-in, production-blocked, and never ships fixed demo credentials', () => {
   const seed = read('scripts/seed-pos.mjs')
   const poolCreation = seed.indexOf('new Pool(')
-  assert.ok(seed.indexOf('Refusing to seed demo users') >= 0)
-  assert.ok(seed.indexOf('Refusing to seed demo users') < poolCreation)
+  const productionGuard = seed.indexOf('Refusing to seed demo users')
+  assert.ok(productionGuard >= 0 && productionGuard < poolCreation)
   assert.match(seed, /ALLOW_DEMO_SEED !== 'true'/)
   assert.match(seed, /DEMO_SEED_CONFIRMATION/)
   assert.doesNotMatch(seed, /Idera2026!/)
@@ -22,8 +22,8 @@ test('demo seed is opt-in, production-blocked, and never ships fixed demo creden
 test('PIN and NFC share one per-staff lockout identity and do not clear the shared IP counter on login', () => {
   const pin = read('app/api/pos/auth/pin/route.ts')
   const nfc = read('app/api/pos/auth/nfc/route.ts')
-  assert.match(pin, /staff-auth:\\$\{pairedDevice\.restaurantId\}:\\$\{accountIdentity\}/)
-  assert.match(nfc, /staff-auth:\\$\{device\.restaurantId\}:\\$\{accountIdentity\}/)
+  assert.ok(pin.includes('staff-auth:${pairedDevice.restaurantId}:${accountIdentity}'))
+  assert.ok(nfc.includes('staff-auth:${device.restaurantId}:${accountIdentity}'))
   assert.doesNotMatch(pin, /clearRateLimit\(ipLimitKey\)/)
   assert.doesNotMatch(nfc, /clearRateLimit\(ipLimitKey\)/)
 })
@@ -67,7 +67,7 @@ test('receipt printing supports configured 58mm and 80mm paper widths', () => {
 
 test('cash sessions use Lagos business-day boundaries and serialize concurrent opens', () => {
   const cash = read('app/api/pos/cash-sessions/route.ts')
-  assert.match(cash, /Africa\\/Lagos/)
+  assert.ok(cash.includes('Africa/Lagos'))
   assert.match(cash, /pg_advisory_xact_lock/)
   assert.match(cash, /already have an open cash session/)
 })
