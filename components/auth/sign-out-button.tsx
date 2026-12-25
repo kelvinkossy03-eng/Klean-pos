@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, LogOut } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
 import { clearOfflineShell } from '@/lib/pos/offline'
 
 export function SignOutButton({ className, label = 'Sign out' }: { className?: string; label?: string }) {
@@ -13,7 +12,8 @@ export function SignOutButton({ className, label = 'Sign out' }: { className?: s
   async function handleSignOut() {
     setBusy(true)
     try {
-      await authClient.signOut()
+      const response = await fetch('/api/pos/sign-out', { method: 'POST', credentials: 'include' })
+      if (!response.ok) throw new Error('Could not sign out safely.')
       await clearOfflineShell()
       router.push('/sign-in')
       router.refresh()
