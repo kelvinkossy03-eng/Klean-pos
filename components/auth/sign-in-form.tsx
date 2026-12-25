@@ -106,11 +106,32 @@ export function SignInForm({
     }
   }, [gridMode, tab, terminalStaff])
 
-  function afterSignIn() {
-    // Wait until the auth request has completed, then perform a full document
-    // navigation so the browser sends the newly-set session cookie on the
-    // dashboard request. A client router refresh can race cookie persistence.
-    window.location.replace('/dashboard')
+  async function afterSignIn(): Promise<boolean> {
+    // Confirm the browser can read the newly-issued session before navigating.
+    // This prevents a successful credential response from silently bouncing
+    // back to sign-in when the session cookie was not persisted or sent.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        const response = await fetch('/api/auth/get-session', {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+        })
+        if (response.ok) {
+          const session = (await response.json().catch(() => null)) as { user?: { id?: string }; session?: { id?: string } } | null
+          if (session?.user?.id && session.session?.id) {
+            window.location.replace('/dashboard')
+            return true
+          }
+        }
+      } catch {
+        // Retry briefly in case the browser is still committing the cookie.
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 300))
+    }
+    setError('Your credentials were accepted, but the sign-in session was not available to this browser. Please refresh once and try again. If this continues, contact your administrator.')
+    return false
   }
 
   async function signInWithCard(uid: string, pinValue: string) {
