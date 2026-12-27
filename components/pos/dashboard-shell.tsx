@@ -330,10 +330,11 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
     async (draft: OrderDraft, staffVerification?: StaffVerificationInput): Promise<SubmitOrderResult> => {
       const currentCatalog = catalogRef.current
       if (!currentCatalog) return { ok: false, error: 'The menu is still loading. Try again in a moment.' }
-      const clientId =
+      const clientId = staffVerification?.clientId?.trim() || (
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      )
 
       const lines = draft.items.map((line) => {
         const menuItem = currentCatalog.items.find((item) => item.id === line.menuItemId)
