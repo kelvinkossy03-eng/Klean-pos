@@ -64,11 +64,11 @@ async function resolveSalesDisplayActor(
   const staffLimitKey = `staff-auth:${context.restaurantId}:${staff?.user_id ?? `${method}:${identifier}`}`
   const ipLimit = await checkRateLimit(ipLimitKey, IP_ATTEMPT_LIMIT, RATE_WINDOW_MS)
   if (!ipLimit.allowed) {
-    throw new BadRequestError('Too many staff confirmation attempts from this device/network. Wait a few minutes and try again.')
+    throw new ApiAuthError('Too many staff confirmation attempts from this device/network. Wait a few minutes and try again.', 429)
   }
   const staffLimit = await checkRateLimit(staffLimitKey, STAFF_ATTEMPT_LIMIT, RATE_WINDOW_MS)
   if (!staffLimit.allowed) {
-    throw new BadRequestError('Too many attempts for this staff member. Wait a few minutes and try again.')
+    throw new ApiAuthError('Too many attempts for this staff member. Wait a few minutes and try again.', 429)
   }
   if (!staff || !verifyPin(pin, staff.pin_hash)) {
     throw new BadRequestError(method === 'nfc' ? 'NFC card or staff PIN is incorrect.' : 'Staff code or PIN is incorrect.')
