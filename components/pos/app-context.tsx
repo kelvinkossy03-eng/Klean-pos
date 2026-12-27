@@ -34,7 +34,7 @@ export interface OrderDraft {
   guestPhone: string | null
   guestCount: number | null
   notes: string
-  items: { menuItemId: number; quantity: number; optionIds: string[]; notes: string }[]
+  items: { menuItemId: number; quantity: number; optionIds: string[]; notes: string; plateNumber: number }[]
   discountPercent: number
   tipNaira: number
   payment: { method: PaymentMethod; amountPaidNaira: number } | null
