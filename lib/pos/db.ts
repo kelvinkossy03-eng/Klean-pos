@@ -150,8 +150,11 @@ async function scopedQuery<T extends QueryResultRow = QueryResultRow>(
   } finally {
     try {
       await clearScope(client)
-    } finally {
       client.release()
+    } catch (resetError) {
+      // Never return a connection with uncertain tenant state to the pool.
+      console.error('[pos] Could not clear query tenant scope; discarding connection:', resetError)
+      client.release(resetError instanceof Error ? resetError : new Error('Failed to reset query tenant scope.'))
     }
   }
 }
