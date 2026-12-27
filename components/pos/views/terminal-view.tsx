@@ -34,10 +34,11 @@ interface CartLine {
 
 const CART_KEY = 'idera-pos-draft-cart'
 
-function loadDraft(branchId: number): CartLine[] {
+function loadDraft(branchId: number, salesDisplay = false): CartLine[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.sessionStorage.getItem(`${CART_KEY}:branch:${branchId}`)
+    const storageKey = salesDisplay ? `${CART_KEY}:sales-display:branch:${branchId}` : `${CART_KEY}:branch:${branchId}`
+    const raw = window.sessionStorage.getItem(storageKey)
     return raw ? (JSON.parse(raw) as CartLine[]) : []
   } catch {
     return []
@@ -48,7 +49,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
   const { catalog, role, actualRole, session, submitOrder, notify, terminalTableId, online, printJob, refreshCatalog, openView } = usePos()
   const isManagement = actualRole === 'admin' || actualRole === 'director' || actualRole === 'manager'
 
-  const [cart, setCart] = useState<CartLine[]>(() => loadDraft(session.branchId))
+  const [cart, setCart] = useState<CartLine[]>(() => loadDraft(session.branchId, salesDisplay))
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState<number | 'all'>('all')
   const [orderType, setOrderType] = useState<OrderType>('dine_in')
@@ -75,15 +76,17 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
   const [staffCode, setStaffCode] = useState('')
   const [staffPin, setStaffPin] = useState('')
   const [pendingPayment, setPendingPayment] = useState<{ method: PaymentMethod; amountPaidNaira: number } | null>(null)
+  const [salesDisplayClientId, setSalesDisplayClientId] = useState('')
   const [verifyingStaff, setVerifyingStaff] = useState(false)
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(`${CART_KEY}:branch:${session.branchId}`, JSON.stringify(cart))
+      const storageKey = salesDisplay ? `${CART_KEY}:sales-display:branch:${session.branchId}` : `${CART_KEY}:branch:${session.branchId}`
+      window.sessionStorage.setItem(storageKey, JSON.stringify(cart))
     } catch {
       // Ignore storage limits; the cart still lives in state.
     }
-  }, [cart, session.branchId])
+  }, [cart, session.branchId, salesDisplay])
 
   useEffect(() => {
     if (terminalTableId) {
@@ -263,6 +266,9 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
     }
     if (salesDisplay && !staffVerification) {
       setPendingPayment(payment)
+      setSalesDisplayClientId((current) => current || (typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`))
       setVerifyOpen(true)
       return
     }
@@ -317,6 +323,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
       setCartOpen(false)
       setVerifyOpen(false)
       setPendingPayment(null)
+      setSalesDisplayClientId('')
       setNfcUid('')
       setStaffCode('')
       setStaffPin('')
@@ -867,6 +874,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
         onClose={() => {
           setVerifyOpen(false)
           setPendingPayment(null)
+          setSalesDisplayClientId('')
         }}
         title="Confirm the staff member"
         description="This order will be recorded under the staff member who verifies it."
@@ -878,6 +886,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
               onClick={() => {
                 setVerifyOpen(false)
                 setPendingPayment(null)
+                setSalesDisplayClientId('')
               }}
             >
               Cancel
@@ -887,8 +896,8 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
                 (verificationMethod === 'nfc' ? nfcUid.trim().replace(/[^0-9a-f]/gi, '').length < 4 : !staffCode.trim())}
               onClick={() => {
                 const identity: StaffVerificationInput = verificationMethod === 'nfc'
-                  ? { method: 'nfc', uid: nfcUid, pin: staffPin }
-                  : { method: 'pin', staffCode, pin: staffPin }
+                  ? { method: 'nfc', uid: nfcUid, pin: staffPin, clientId: salesDisplayClientId }
+                  : { method: 'pin', staffCode, pin: staffPin, clientId: salesDisplayClientId }
                 setVerifyingStaff(true)
                 void fireOrder(pendingPayment, identity).finally(() => setVerifyingStaff(false))
               }}
