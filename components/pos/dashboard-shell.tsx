@@ -533,7 +533,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   return (
     <PosAppContext.Provider value={value}>
       <div className={cn('app-shell min-h-screen bg-background text-foreground', salesDisplayActive && 'sales-display-shell')}>
-        <aside className={cn('fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card/50 lg:flex', salesDisplayActive && 'hidden')}>
+        <aside className={cn('fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card/50 lg:flex', salesDisplayActive && '!hidden')}>
           <div className="flex items-center gap-2.5 border-b border-border px-5 py-5">
             <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-primary font-display text-lg font-bold text-primary-foreground">
               I
