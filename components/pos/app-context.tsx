@@ -45,6 +45,7 @@ export interface StaffVerificationInput {
   uid?: string
   staffCode?: string
   pin: string
+  clientId?: string
 }
 
 export interface SubmitOrderResult {
