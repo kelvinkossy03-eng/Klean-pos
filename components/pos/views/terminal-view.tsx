@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Banknote, CreditCard, Minus, Plus, Search, ShoppingBag, Trash2, X } from 'lucide-react'
-import { usePos } from '@/components/pos/app-context'
+import { usePos, type StaffVerificationInput } from '@/components/pos/app-context'
 import { Button, Card, Field, Modal, Pill, SelectInput, TextInput } from '@/components/pos/ui'
 import { formatNaira } from '@/lib/pos/format'
 import { buildReceiptPayload } from '@/lib/pos/payloads'
@@ -44,8 +44,8 @@ function loadDraft(branchId: number): CartLine[] {
   }
 }
 
-export function TerminalView() {
-  const { catalog, role, actualRole, session, submitOrder, notify, terminalTableId, online, printJob, refreshCatalog } = usePos()
+export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean }) {
+  const { catalog, role, actualRole, session, submitOrder, notify, terminalTableId, online, printJob, refreshCatalog, openView } = usePos()
   const isManagement = actualRole === 'admin' || actualRole === 'director' || actualRole === 'manager'
 
   const [cart, setCart] = useState<CartLine[]>(() => loadDraft(session.branchId))
@@ -69,6 +69,13 @@ export function TerminalView() {
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [verifyOpen, setVerifyOpen] = useState(false)
+  const [verificationMethod, setVerificationMethod] = useState<'nfc' | 'pin'>('nfc')
+  const [nfcUid, setNfcUid] = useState('')
+  const [staffCode, setStaffCode] = useState('')
+  const [staffPin, setStaffPin] = useState('')
+  const [pendingPayment, setPendingPayment] = useState<{ method: PaymentMethod; amountPaidNaira: number } | null>(null)
+  const [verifyingStaff, setVerifyingStaff] = useState(false)
 
   useEffect(() => {
     try {
@@ -241,10 +248,22 @@ export function TerminalView() {
     return true
   })
 
-  async function fireOrder(payment: { method: PaymentMethod; amountPaidNaira: number } | null) {
+  async function fireOrder(
+    payment: { method: PaymentMethod; amountPaidNaira: number } | null,
+    staffVerification?: StaffVerificationInput,
+  ) {
     const problem = validateDraft()
     if (problem) {
       notify(problem, 'error')
+      return
+    }
+    if (salesDisplay && !online) {
+      notify('Sales Display needs an internet connection to verify the staff member before submitting this order.', 'error')
+      return
+    }
+    if (salesDisplay && !staffVerification) {
+      setPendingPayment(payment)
+      setVerifyOpen(true)
       return
     }
     setSubmitting(true)
@@ -271,7 +290,7 @@ export function TerminalView() {
         discountPercent: discountValue,
         tipNaira: tip,
         payment,
-      })
+      }, staffVerification)
       if (!result.ok) {
         notify(result.error ?? 'The order could not be sent.', 'error')
         return
@@ -296,6 +315,11 @@ export function TerminalView() {
       setActivePlate(1)
       setPayOpen(false)
       setCartOpen(false)
+      setVerifyOpen(false)
+      setPendingPayment(null)
+      setNfcUid('')
+      setStaffCode('')
+      setStaffPin('')
       void refreshCatalog()
     } finally {
       setSubmitting(false)
@@ -551,12 +575,19 @@ export function TerminalView() {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight">Take order</h1>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">{salesDisplay ? 'Sales Display' : 'Take order'}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Taking orders as {role === actualRole ? '' : `${role} view · `}
-            {session.user.name}. {online ? 'Connected' : 'Offline — orders queue on this device.'}
+            {salesDisplay
+              ? 'Build the order here. The staff member confirms with an NFC card and PIN, or staff code and PIN.'
+              : <>Taking orders as {role === actualRole ? '' : `${role} view · `}{session.user.name}. {online ? 'Connected' : 'Offline — orders queue on this device.'}</>}
           </p>
         </div>
+        {salesDisplay && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Pill tone={online ? 'success' : 'danger'}>{online ? 'Ready for orders' : 'Offline · confirmation paused'}</Pill>
+            <Button variant="outline" onClick={() => openView('terminal')}>Exit Sales Display</Button>
+          </div>
+        )}
         <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <input
@@ -829,6 +860,97 @@ export function TerminalView() {
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={salesDisplay && verifyOpen}
+        onClose={() => {
+          setVerifyOpen(false)
+          setPendingPayment(null)
+        }}
+        title="Confirm the staff member"
+        description="This order will be recorded under the staff member who verifies it."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              disabled={verifyingStaff || submitting}
+              onClick={() => {
+                setVerifyOpen(false)
+                setPendingPayment(null)
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={verifyingStaff || submitting || !/^\d{4,6}$/.test(staffPin.trim()) ||
+                (verificationMethod === 'nfc' ? nfcUid.trim().replace(/[^0-9a-f]/gi, '').length < 4 : !staffCode.trim())}
+              onClick={() => {
+                const identity: StaffVerificationInput = verificationMethod === 'nfc'
+                  ? { method: 'nfc', uid: nfcUid, pin: staffPin }
+                  : { method: 'pin', staffCode, pin: staffPin }
+                setVerifyingStaff(true)
+                void fireOrder(pendingPayment, identity).finally(() => setVerifyingStaff(false))
+              }}
+            >
+              {verifyingStaff || submitting ? 'Verifying…' : 'Verify & submit order'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 rounded-xl bg-secondary/60 p-1">
+            <button
+              type="button"
+              aria-pressed={verificationMethod === 'nfc'}
+              onClick={() => setVerificationMethod('nfc')}
+              className={cn('h-10 rounded-lg text-sm font-semibold transition-colors', verificationMethod === 'nfc' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}
+            >
+              NFC card
+            </button>
+            <button
+              type="button"
+              aria-pressed={verificationMethod === 'pin'}
+              onClick={() => setVerificationMethod('pin')}
+              className={cn('h-10 rounded-lg text-sm font-semibold transition-colors', verificationMethod === 'pin' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}
+            >
+              Staff PIN
+            </button>
+          </div>
+          {verificationMethod === 'nfc' ? (
+            <Field label="NFC card UID">
+              <TextInput
+                value={nfcUid}
+                onChange={(event) => setNfcUid(event.target.value.toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 32))}
+                maxLength={32}
+                placeholder="Tap card on the connected reader"
+              />
+              <p className="mt-1 text-xs text-muted-foreground">The card UID is checked together with the staff PIN.</p>
+            </Field>
+          ) : (
+            <Field label="Staff code">
+              <TextInput
+                value={staffCode}
+                onChange={(event) => setStaffCode(event.target.value.toUpperCase().slice(0, 32))}
+                maxLength={32}
+                placeholder="Enter staff code"
+              />
+            </Field>
+          )}
+          <Field label="Staff PIN">
+            <TextInput
+              type="password"
+              inputMode="numeric"
+              value={staffPin}
+              onChange={(event) => setStaffPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              maxLength={6}
+              placeholder="4–6 digit PIN"
+            />
+          </Field>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Staff login is not changed. This only confirms who is responsible for this order; the Sales Display stays open after the order is sent.
+          </p>
+        </div>
       </Modal>
 
       <Modal
