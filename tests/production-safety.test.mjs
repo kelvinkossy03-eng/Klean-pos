@@ -81,3 +81,10 @@ test('PostgreSQL connection configuration explicitly preserves hostname verifica
   assert.match(db, /url\.searchParams\.set\('sslmode', 'verify-full'\)/)
   assert.match(db, /mode === 'prefer' \|\| mode === 'require' \|\| mode === 'verify-ca'/)
 })
+
+
+test('tenant-scoped query connections are destroyed if tenant cleanup fails', () => {
+  const db = read('lib/pos/db.ts')
+  assert.match(db, /Could not clear query tenant scope; discarding connection/)
+  assert.match(db, /client\.release\(resetError instanceof Error \? resetError/)
+})
