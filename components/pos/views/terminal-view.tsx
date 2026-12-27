@@ -584,7 +584,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
         </div>
         {salesDisplay && (
           <div className="flex flex-wrap items-center gap-2">
-            <Pill tone={online ? 'success' : 'danger'}>{online ? 'Ready for orders' : 'Offline · confirmation paused'}</Pill>
+            <Pill tone={online ? 'accent' : 'danger'}>{online ? 'Ready for orders' : 'Offline · confirmation paused'}</Pill>
             <Button variant="outline" onClick={() => openView('terminal')}>Exit Sales Display</Button>
           </div>
         )}
