@@ -34,7 +34,7 @@ async function resolveSalesDisplayActor(
     ? (typeof input.uid === 'string' ? input.uid.trim().toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 32) : '')
     : (typeof input.staffCode === 'string' ? input.staffCode.trim().toUpperCase().slice(0, 32) : '')
 
-  if (!method || !identifier || (method === 'nfc' && identifier.length < 4) || (method === 'pin' && identifier.length > 32) || !/^\\d{4,6}$/.test(pin)) {
+  if (!method || !identifier || (method === 'nfc' && identifier.length < 4) || (method === 'pin' && identifier.length > 32) || !/^[0-9]{4,6}$/.test(pin)) {
     throw new BadRequestError(method === 'nfc'
       ? 'Tap the staff NFC card and enter its 4 to 6 digit PIN.'
       : 'Enter the staff code and 4 to 6 digit PIN.')
