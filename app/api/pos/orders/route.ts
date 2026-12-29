@@ -168,7 +168,7 @@ export async function POST(request: Request) {
         try {
           const input = toOrderInput(raw)
           if (input.deviceId == null && context.pairedDevice) input.deviceId = context.pairedDevice.id
-          const existing = await getOrderByClientId(input.clientId)
+          const existing = await getOrderByClientId(input.clientId, { restaurantId: context.restaurantId, branchId: context.branchId })
           if (existing) {
             skipped.push(input.clientId)
             continue
@@ -184,8 +184,25 @@ export async function POST(request: Request) {
 
     const input = toOrderInput(body.order ?? body)
     if (input.deviceId == null && context.pairedDevice) input.deviceId = context.pairedDevice.id
-    const order = await createOrder(input, actor)
-    return NextResponse.json({ order })
+    const scope = { restaurantId: context.restaurantId, branchId: context.branchId }
+    // A client may retry after the server committed but the response was lost.
+    // Return the committed order instead of creating a duplicate or surfacing a
+    // unique-constraint error. The lookup is always tenant and branch scoped.
+    const existing = await getOrderByClientId(input.clientId, scope)
+    if (existing) return NextResponse.json({ order: existing, duplicate: true })
+    try {
+      const order = await createOrder(input, actor)
+      return NextResponse.json({ order })
+    } catch (error) {
+      // Two copies of the same request can race past the first lookup. The
+      // unique client_id constraint chooses the winner; re-read only that
+      // tenant's order before deciding whether to return the original error.
+      if ((error as { code?: string })?.code === '23505') {
+        const duplicate = await getOrderByClientId(input.clientId, scope)
+        if (duplicate) return NextResponse.json({ order: duplicate, duplicate: true })
+      }
+      throw error
+    }
   } catch (error) {
     return jsonError(error)
   }
