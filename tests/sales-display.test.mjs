@@ -42,6 +42,6 @@ test('repeated order submissions return the existing order scoped to the active 
   assert.match(orders, /WHERE client_id = \$1 AND restaurant_id = \$2 AND branch_id = \$3/)
   assert.ok(route.includes('getOrderByClientId(input.clientId, { restaurantId: context.restaurantId, branchId: context.branchId })'))
   assert.match(route, /if \(existing\) return NextResponse\.json\(\{ order: existing, duplicate: true \}\)/)
-  assert.match(route, /code\?: string \}\)\?\.code === '23505'/)
+  assert.ok(route.includes("code?: string })?.code === '23505'"))
   assert.match(route, /if \(duplicate\) return NextResponse\.json\(\{ order: duplicate, duplicate: true \}\)/)
 })
