@@ -17,6 +17,7 @@ import type {
 export type ViewId =
   | 'overview'
   | 'terminal'
+  | 'sales-display'
   | 'floor'
   | 'orders'
   | 'station'
@@ -33,10 +34,18 @@ export interface OrderDraft {
   guestPhone: string | null
   guestCount: number | null
   notes: string
-  items: { menuItemId: number; quantity: number; optionIds: string[]; notes: string }[]
+  items: { menuItemId: number; quantity: number; optionIds: string[]; notes: string; plateNumber: number }[]
   discountPercent: number
   tipNaira: number
   payment: { method: PaymentMethod; amountPaidNaira: number } | null
+}
+
+export interface StaffVerificationInput {
+  method: 'nfc' | 'pin'
+  uid?: string
+  staffCode?: string
+  pin: string
+  clientId?: string
 }
 
 export interface SubmitOrderResult {
@@ -66,7 +75,7 @@ export interface PosAppValue {
   online: boolean
   queue: QueuedOrder[]
   syncing: boolean
-  submitOrder: (draft: OrderDraft) => Promise<SubmitOrderResult>
+  submitOrder: (draft: OrderDraft, staffVerification?: StaffVerificationInput) => Promise<SubmitOrderResult>
   printJob: (payload: PrintPayload, after?: () => Promise<unknown> | unknown) => void
   orders: PosOrder[]
 }

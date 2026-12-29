@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   ListOrdered,
   MonitorSmartphone,
+  MonitorPlay,
   Plus,
   Settings2,
   Users,
@@ -21,7 +22,7 @@ import {
   X,
 } from 'lucide-react'
 import { SignOutButton } from '@/components/auth/sign-out-button'
-import { PosAppContext, postJson, type OrderDraft, type PosAppValue, type SubmitOrderResult, type ViewId } from '@/components/pos/app-context'
+import { PosAppContext, postJson, type OrderDraft, type PosAppValue, type StaffVerificationInput, type SubmitOrderResult, type ViewId } from '@/components/pos/app-context'
 import { PrintSheet } from '@/components/pos/print-sheet'
 import { AppInstallPrompt } from '@/components/pos/app-install-prompt'
 import { Button, Field, Modal, TextInput } from '@/components/pos/ui'
@@ -61,6 +62,7 @@ const MANAGEMENT: StaffRole[] = ['admin', 'director', 'manager']
 const NAV_META: Record<ViewId, { label: string; icon: typeof Flame }> = {
   overview: { label: 'Overview', icon: LayoutDashboard },
   terminal: { label: 'Take order', icon: UtensilsCrossed },
+  'sales-display': { label: 'Sales Display', icon: MonitorPlay },
   floor: { label: 'Floor', icon: LayoutGrid },
   orders: { label: 'Orders', icon: ListOrdered },
   station: { label: 'Pass', icon: Flame },
@@ -72,11 +74,11 @@ const NAV_META: Record<ViewId, { label: string; icon: typeof Flame }> = {
 }
 
 const ROLE_NAV: Record<StaffRole, ViewId[]> = {
-  admin: ['overview', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
-  director: ['overview', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
-  manager: ['overview', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
-  waiter: ['terminal', 'floor', 'orders'],
-  cashier: ['orders', 'terminal'],
+  admin: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
+  director: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
+  manager: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
+  waiter: ['sales-display', 'terminal', 'floor', 'orders'],
+  cashier: ['sales-display', 'orders', 'terminal'],
   kitchen: ['station'],
   bar: ['station'],
 }
@@ -325,13 +327,14 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   }, [catalog?.settings.offline.syncIntervalSeconds, online, session.branchId, syncQueue])
 
   const submitOrder = useCallback(
-    async (draft: OrderDraft): Promise<SubmitOrderResult> => {
+    async (draft: OrderDraft, staffVerification?: StaffVerificationInput): Promise<SubmitOrderResult> => {
       const currentCatalog = catalogRef.current
       if (!currentCatalog) return { ok: false, error: 'The menu is still loading. Try again in a moment.' }
-      const clientId =
+      const clientId = staffVerification?.clientId?.trim() || (
         typeof crypto !== 'undefined' && 'randomUUID' in crypto
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      )
 
       const lines = draft.items.map((line) => {
         const menuItem = currentCatalog.items.find((item) => item.id === line.menuItemId)
@@ -369,12 +372,19 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
         deviceId: session.pairedDevice?.id ?? null,
       }
 
+      if (staffVerification && !online) {
+        return { ok: false, error: 'Sales Display staff confirmation needs an active internet connection. Your order has not been submitted.' }
+      }
+
       if (online) {
         try {
           const response = await fetch('/api/pos/orders', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ order: { ...baseInput, source: 'pos' } }),
+            body: JSON.stringify({
+              order: { ...baseInput, source: 'pos' },
+              ...(staffVerification ? { staffVerification } : {}),
+            }),
           })
           const result = (await response.json().catch(() => ({}))) as { order?: PosOrder; error?: string }
           if (response.ok && result.order) {
@@ -383,8 +393,17 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
           }
           return { ok: false, error: result.error ?? 'The order could not be sent.' }
         } catch {
-          // Network dropped mid-request: queue it locally below.
+          // A Sales Display sale must never be queued under the signed-in
+          // account when staff verification could not reach the server.
+          if (staffVerification) {
+            return { ok: false, error: 'Connection lost before staff verification. The order was not submitted; please reconnect and confirm again.' }
+          }
+          // Normal terminal orders keep their existing offline queue behaviour.
         }
+      }
+
+      if (staffVerification) {
+        return { ok: false, error: 'Sales Display staff confirmation requires an active internet connection.' }
       }
 
       if (!currentCatalog.settings.offline.enabled) {
@@ -428,6 +447,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   )
 
   const allowedViews = ROLE_NAV[role]
+  const salesDisplayActive = view === 'sales-display'
   const isManagement = MANAGEMENT.includes(role)
   const canSwitchView = ROLE_PERMISSIONS[session.actualRole].length > 0
 
@@ -500,6 +520,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
 
   let content: ReactNode
   if (view === 'overview') content = <OverviewView />
+  else if (view === 'sales-display') content = <TerminalView salesDisplay />
   else if (view === 'terminal') content = <TerminalView />
   else if (view === 'floor') content = <FloorView />
   else if (view === 'orders') content = <OrdersView />
@@ -512,8 +533,8 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
 
   return (
     <PosAppContext.Provider value={value}>
-      <div className="app-shell min-h-screen bg-background text-foreground">
-        <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card/50 lg:flex">
+      <div className={cn('app-shell min-h-screen bg-background text-foreground', salesDisplayActive && 'sales-display-shell')}>
+        <aside className={cn('fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card/50 lg:flex', salesDisplayActive && '!hidden')}>
           <div className="flex items-center gap-2.5 border-b border-border px-5 py-5">
             <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-primary font-display text-lg font-bold text-primary-foreground">
               I
@@ -577,8 +598,8 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
           </div>
         </aside>
 
-        <div className="lg:pl-60">
-          <header className="sticky top-0 z-20 border-b border-border glass">
+        <div className={salesDisplayActive ? '' : 'lg:pl-60'}>
+          <header className={cn('sticky top-0 z-20 border-b border-border glass', salesDisplayActive && 'hidden')}>
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
               <div className="flex min-w-0 items-center gap-2.5 lg:hidden">
                 <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-primary font-display text-base font-bold text-primary-foreground">
@@ -663,7 +684,11 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
             </div>
           </header>
 
-          <main className="mx-auto max-w-7xl px-4 pt-5 pb-28 sm:px-6 lg:pb-10">
+          <main className={cn(
+            salesDisplayActive
+              ? 'mx-auto min-h-screen max-w-none px-3 pt-3 pb-4 sm:px-5'
+              : 'mx-auto max-w-7xl px-4 pt-5 pb-28 sm:px-6 lg:pb-10',
+          )}>
             {cashierWorkspace && (
               <div className="mb-5 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
                 <p className="text-[0.65rem] font-bold tracking-[0.16em] text-primary uppercase">Cashier desk</p>
@@ -695,7 +720,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
           </main>
         </div>
 
-        <nav aria-label="Dashboard" className="fixed inset-x-0 bottom-0 z-30 border-t border-border glass lg:hidden">
+        <nav aria-label="Dashboard" className={cn('fixed inset-x-0 bottom-0 z-30 border-t border-border glass lg:hidden', salesDisplayActive && 'hidden')}>
           <ul className="flex items-stretch justify-around">
             {primaryViews.map((id) => {
               const Icon = NAV_META[id].icon

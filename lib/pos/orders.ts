@@ -288,8 +288,16 @@ export async function getOrderById(orderId: number): Promise<PosOrder | null> {
   return { ...order, events: events.rows.map(mapEvent) }
 }
 
-export async function getOrderByClientId(clientId: string): Promise<PosOrder | null> {
-  const result = await posPool.query<OrderRow>('SELECT * FROM pos_orders WHERE client_id = $1 LIMIT 1', [clientId])
+export async function getOrderByClientId(
+  clientId: string,
+  scope?: { restaurantId: number; branchId: number },
+): Promise<PosOrder | null> {
+  const result = scope
+    ? await posPool.query<OrderRow>(
+        'SELECT * FROM pos_orders WHERE client_id = $1 AND restaurant_id = $2 AND branch_id = $3 LIMIT 1',
+        [clientId, scope.restaurantId, scope.branchId],
+      )
+    : await posPool.query<OrderRow>('SELECT * FROM pos_orders WHERE client_id = $1 LIMIT 1', [clientId])
   const row = result.rows[0]
   if (!row) return null
   const [order] = await hydrateOrders(posPool, [row])
