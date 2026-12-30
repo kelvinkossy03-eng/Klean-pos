@@ -13,6 +13,7 @@ import {
   ListOrdered,
   MonitorSmartphone,
   MonitorPlay,
+  Package,
   Plus,
   Settings2,
   Users,
@@ -29,6 +30,7 @@ import { Button, Field, Modal, TextInput } from '@/components/pos/ui'
 import { DevicesView } from '@/components/pos/views/devices-view'
 import { FloorView } from '@/components/pos/views/floor-view'
 import { MenuView } from '@/components/pos/views/menu-view'
+import { InventoryView } from '@/components/pos/views/inventory-view'
 import { OrdersView } from '@/components/pos/views/orders-view'
 import { OverviewView } from '@/components/pos/views/overview-view'
 import { ReportsView } from '@/components/pos/views/reports-view'
@@ -67,6 +69,7 @@ const NAV_META: Record<ViewId, { label: string; icon: typeof Flame }> = {
   orders: { label: 'Orders', icon: ListOrdered },
   station: { label: 'Pass', icon: Flame },
   menu: { label: 'Menu', icon: BookOpen },
+  inventory: { label: 'Inventory', icon: Package },
   staff: { label: 'Staff', icon: Users },
   reports: { label: 'Reports', icon: ChartColumn },
   devices: { label: 'Devices', icon: MonitorSmartphone },
@@ -74,9 +77,9 @@ const NAV_META: Record<ViewId, { label: string; icon: typeof Flame }> = {
 }
 
 const ROLE_NAV: Record<StaffRole, ViewId[]> = {
-  admin: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
-  director: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
-  manager: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'staff', 'reports', 'devices', 'settings'],
+  admin: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'inventory', 'staff', 'reports', 'devices', 'settings'],
+  director: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'inventory', 'staff', 'reports', 'devices', 'settings'],
+  manager: ['overview', 'sales-display', 'terminal', 'floor', 'orders', 'station', 'menu', 'inventory', 'staff', 'reports', 'devices', 'settings'],
   waiter: ['sales-display', 'terminal', 'floor', 'orders'],
   cashier: ['sales-display', 'orders', 'terminal'],
   kitchen: ['station'],
@@ -543,6 +546,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   else if (view === 'orders') content = <OrdersView />
   else if (view === 'station') content = <StationView />
   else if (view === 'menu') content = <MenuView />
+  else if (view === 'inventory') content = <InventoryView />
   else if (view === 'staff') content = <StaffView />
   else if (view === 'reports') content = <ReportsView />
   else if (view === 'devices') content = <DevicesView />
