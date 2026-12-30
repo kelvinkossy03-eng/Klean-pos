@@ -95,3 +95,12 @@ test('tenant-scoped query connections are destroyed if tenant cleanup fails', ()
   assert.match(db, /Could not clear query tenant scope; discarding connection/)
   assert.match(db, /client\.release\(resetError instanceof Error \? resetError/)
 })
+
+test('order and ticket numbering survives installations missing optional PostgreSQL sequences', () => {
+  const orders = read('lib/pos/orders.ts')
+  assert.match(orders, /code\?: string \}\)\.code !== '42P01'/)
+  assert.match(orders, /randomInt\(100_000_000, 1_000_000_000\)/)
+  assert.match(orders, /timeZone: 'Africa\/Lagos'/)
+  assert.match(orders, /Could not allocate a unique order number/)
+  assert.match(orders, /Could not allocate a unique kitchen\/bar ticket number/)
+})
