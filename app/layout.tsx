@@ -18,16 +18,16 @@ const sans = DM_Sans({
 
 export const metadata: Metadata = {
   title: {
-    default: 'Idera POS — restaurant & bar operating system',
+    default: 'Klean POS — business operating system',
     template: '%s · Idera POS',
   },
   description:
-    'Point of sale for Nigerian restaurants and bars: waiter, cashier, kitchen, bar and management views, offline-first tickets, PIN and NFC terminals, and thermal printer routing.',
+    'A flexible point-of-sale and business management system for retail shops, supermarkets, pharmacies, hospitality and more, with barcode checkout, inventory, staff controls and business reporting.',
   icons: { icon: '/icon.svg' },
   openGraph: {
-    title: 'Idera POS — restaurant & bar operating system',
+    title: 'Klean POS — one system for every business',
     description:
-      'One dashboard for waiters, kitchen, bar, cashiers and managers. Works online and offline.',
+      'Choose a business mode for the workflows, checkout tools, barcode scanning, inventory and reports your business needs.',
     type: 'website',
   },
 }
