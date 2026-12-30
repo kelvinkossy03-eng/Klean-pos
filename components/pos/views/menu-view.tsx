@@ -365,7 +365,7 @@ export function MenuView() {
                   </div>
 
                   {item.tags.length > 0 && (
-                    <p className="text-xs text-muted-foreground">{item.tags.map((tag) => `#${tag}`).join(' ')}</p>
+                    <p className="text-xs text-muted-foreground">{getVisibleItemTags(item.tags).map((tag) => `#${tag}`).join(' ')}</p>
                   )}
 
                   <div className="mt-auto flex flex-wrap gap-2 pt-1">
@@ -432,20 +432,25 @@ export function MenuView() {
                   className="font-mono"
                 />
               </Field>
-              <Field label="Station">
-                <SelectInput value={itemDraft.station} onChange={(event) => setItemDraft({ ...itemDraft, station: event.target.value as Station })}>
-                  <option value="kitchen">Kitchen</option>
-                  <option value="bar">Bar</option>
-                </SelectInput>
-              </Field>
-              <Field label="Fulfilment">
-                <SelectInput value={itemDraft.fulfillment} onChange={(event) => setItemDraft({ ...itemDraft, fulfillment: event.target.value as Fulfillment })}>
-                  <option value="made_to_order">Made to order</option>
-                  <option value="ready">Ready-made</option>
-                </SelectInput>
-              </Field>
+              {businessMode.hospitality && (
+                <>
+                  <Field label="Station">
+                    <SelectInput value={itemDraft.station} onChange={(event) => setItemDraft({ ...itemDraft, station: event.target.value as Station })}>
+                      <option value="kitchen">Kitchen</option>
+                      <option value="bar">Bar</option>
+                    </SelectInput>
+                  </Field>
+                  <Field label="Fulfilment">
+                    <SelectInput value={itemDraft.fulfillment} onChange={(event) => setItemDraft({ ...itemDraft, fulfillment: event.target.value as Fulfillment })}>
+                      <option value="made_to_order">Made to order</option>
+                      <option value="ready">Ready-made</option>
+                    </SelectInput>
+                  </Field>
+                </>
+              )}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
+              {businessMode.hospitality && (
               <Field label="Prep minutes">
                 <TextInput
                   type="number"
@@ -455,6 +460,7 @@ export function MenuView() {
                   onChange={(event) => setItemDraft({ ...itemDraft, prepMinutes: event.target.value })}
                 />
               </Field>
+              )}
               <Field label="Tags (comma separated)" className="sm:col-span-2">
                 <TextInput value={itemDraft.tags} onChange={(event) => setItemDraft({ ...itemDraft, tags: event.target.value })} placeholder={businessMode.hospitality ? 'rice, spicy, bestseller' : 'brand, size, colour'} />
               </Field>
