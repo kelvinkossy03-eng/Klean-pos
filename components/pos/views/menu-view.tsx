@@ -77,7 +77,7 @@ export function MenuView() {
       barcode: '',
       available: true,
       featured: false,
-      trackStock: false,
+      trackStock: !businessMode.hospitality,
       stock: '0',
       options: [],
     })
@@ -349,12 +349,11 @@ export function MenuView() {
                       <p className="mt-0.5 font-semibold">{item.name}</p>
                       <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-primary">{formatNaira(item.priceNaira)}</p>
                     </div>
-                    <Pill tone={item.station === 'bar' ? 'accent' : 'neutral'}>{STATION_LABELS[item.station]}</Pill>
+                    {businessMode.hospitality && <Pill tone={item.station === 'bar' ? 'accent' : 'neutral'}>{STATION_LABELS[item.station]}</Pill>}
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
-                    <Pill tone={item.fulfillment === 'ready' ? 'accent' : 'muted'}>{FULFILLMENT_LABELS[item.fulfillment]}</Pill>
-                    {item.fulfillment === 'made_to_order' && <Pill tone="muted">{item.prepMinutes} min</Pill>}
+                    {businessMode.hospitality && <><Pill tone={item.fulfillment === 'ready' ? 'accent' : 'muted'}>{FULFILLMENT_LABELS[item.fulfillment]}</Pill>{item.fulfillment === 'made_to_order' && <Pill tone="muted">{item.prepMinutes} min</Pill>}</>}
                     {item.trackStock && (
                       <Pill tone={(item.stock ?? 0) <= 0 ? 'danger' : (item.stock ?? 0) <= catalog.settings.operations.lowStockThreshold ? 'primary' : 'muted'}>
                         {item.stock ?? 0} in stock
@@ -466,7 +465,7 @@ export function MenuView() {
               </Field>
               {!businessMode.hospitality && (
                 <Field label="Barcode / SKU" className="sm:col-span-2">
-                  <TextInput value={itemDraft.barcode} onChange={(event) => setItemDraft({ ...itemDraft, barcode: event.target.value.replace(/\\s+/g, '').slice(0, 64) })} maxLength={64} placeholder="Scan or enter the product barcode" />
+                  <TextInput value={itemDraft.barcode} onChange={(event) => setItemDraft({ ...itemDraft, barcode: event.target.value.replace(/\s+/g, '').toUpperCase().slice(0, 64) })} maxLength={64} placeholder="Scan or enter the product barcode" />
                   <p className="mt-1 text-xs text-muted-foreground">A USB or Bluetooth scanner that types like a keyboard works here. Barcode values must be unique within this branch.</p>
                 </Field>
               )}
