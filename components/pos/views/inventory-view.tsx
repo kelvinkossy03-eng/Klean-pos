@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import useSWR from 'swr'
-import { ArrowDownToLine, ArrowUpFromLine, Boxes, ClipboardCheck, PackagePlus, Search, TriangleAlert } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Boxes, ClipboardCheck, Download, PackagePlus, Search, TriangleAlert } from 'lucide-react'
 import { usePos } from '@/components/pos/app-context'
 import { Button, Card, EmptyState, Field, Modal, Pill, SectionHeading, SelectInput, Spinner, TextInput } from '@/components/pos/ui'
 import { formatNaira } from '@/lib/pos/format'
@@ -38,6 +38,12 @@ function dateLabel(value: string): string {
   return new Intl.DateTimeFormat('en-NG', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
 }
 
+function csvCell(value: string | number): string {
+  const raw = String(value)
+  const safe = /^[\\s]*[=+\\-@]/.test(raw) ? `'${raw}` : raw
+  return `"${safe.replaceAll('"', '""')}"`
+}
+
 export function InventoryView() {
   const { catalog, adminPost, notify, refreshCatalog, openView } = usePos()
   const { data, error, mutate, isLoading } = useSWR<{ movements: InventoryMovement[] }>(
@@ -59,6 +65,31 @@ export function InventoryView() {
   const trackedItems = useMemo(() => items.filter((item) => item.trackStock && item.stock !== null), [items])
   const lowItems = trackedItems.filter((item) => (item.stock ?? 0) > 0 && (item.stock ?? 0) <= threshold)
   const outItems = trackedItems.filter((item) => (item.stock ?? 0) <= 0)
+
+  function exportStockCsv() {
+    const rows = [
+      ['Product', 'Barcode', 'Current stock', 'Low-stock threshold', 'Suggested top-up to threshold + 1'],
+      ...trackedItems.map((item) => {
+        const stock = item.stock ?? 0
+        return [
+          item.name,
+          getItemBarcode(item.tags),
+          stock,
+          threshold,
+          Math.max(0, threshold + 1 - stock),
+        ]
+      }),
+    ]
+    const csv = `\\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\\r\\n')}`
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `klean-inventory-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   const visibleItems = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -124,7 +155,16 @@ export function InventoryView() {
         description={mode.hospitality
           ? 'Track ingredients, prepared items and other products that have a reliable stock count.'
           : 'Receive stock, record losses, count shelves and trace every stock change back to the staff member and reason.'}
-        action={<Button variant="outline" onClick={() => openView('menu')}><PackagePlus className="size-4" aria-hidden="true" /> Products</Button>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={trackedItems.length === 0} onClick={exportStockCsv}>
+              <Download className="size-4" aria-hidden="true" /> Export stock CSV
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => openView('menu')}>
+              <PackagePlus className="size-4" aria-hidden="true" /> Products
+            </Button>
+          </div>
+        }
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
