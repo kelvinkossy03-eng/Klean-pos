@@ -7,6 +7,7 @@ import { usePos } from '@/components/pos/app-context'
 import { Card, EmptyState, Pill, SectionHeading } from '@/components/pos/ui'
 import type { ReportSummary } from '@/lib/pos/admin'
 import { formatNaira } from '@/lib/pos/format'
+import { getBusinessMode } from '@/lib/pos/business'
 import { ROLE_LABELS, type PosOrder, type PosStaff } from '@/lib/pos/types'
 
 async function jsonFetcher<T>(url: string): Promise<T> {
@@ -18,6 +19,7 @@ async function jsonFetcher<T>(url: string): Promise<T> {
 
 export function OverviewView() {
   const { catalog, orders, openView, role } = usePos()
+  const businessMode = getBusinessMode(catalog?.settings.restaurant.businessType ?? 'restaurant')
   const isManagement = role === 'admin' || role === 'director' || role === 'manager'
   const { data: reportData } = useSWR<{ report: ReportSummary }>(
     isManagement ? '/api/pos/admin?resource=report' : null,
@@ -42,7 +44,7 @@ export function OverviewView() {
       <SectionHeading
         eyebrow={now.toLocaleDateString('en-NG', { weekday: 'long', day: 'numeric', month: 'long' })}
         title="Overview"
-        description={`A live read of ${catalog.settings.restaurant.name} — what is on the line, what is unpaid and who is waiting for approval.`}
+        description={businessMode.hospitality ? `A live read of ${catalog.settings.restaurant.name} — what is on the line, what is unpaid and who is waiting for approval.` : `A live read of ${catalog.settings.restaurant.name} — sales, stock activity and team approvals.`}
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -65,10 +67,10 @@ export function OverviewView() {
           </p>
         </Card>
         <Card>
-          <p className="text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">On the line</p>
+          <p className="text-[0.68rem] font-semibold tracking-[0.16em] text-muted-foreground uppercase">{businessMode.hospitality ? "On the line" : "Open sales"}</p>
           <p className="mt-2 font-display text-3xl leading-none font-semibold tabular-nums sm:text-4xl">{activeOrders.length}</p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {activeOrders.length > 0 ? 'Open tickets across kitchen & bar' : 'The line is clear'}
+            {businessMode.hospitality ? (activeOrders.length > 0 ? 'Open tickets across kitchen & bar' : 'The line is clear') : (activeOrders.length > 0 ? 'Sales still in progress' : 'No open sales')}
           </p>
         </Card>
         <Card>
@@ -82,61 +84,81 @@ export function OverviewView() {
         </Card>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <button
-          type="button"
-          onClick={() => openView('terminal', { tableId: null })}
-          className="flex items-center gap-3 rounded-2xl border border-primary/35 bg-primary/10 px-4 py-3.5 text-left transition-colors hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <UtensilsCrossed className="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <span>
-            <span className="block text-sm font-semibold">Take an order</span>
-            <span className="block text-xs text-muted-foreground">Fire to kitchen & bar</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openView('floor')}
-          className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <LayoutGrid className="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <span>
-            <span className="block text-sm font-semibold">Floor plan</span>
-            <span className="block text-xs text-muted-foreground">{catalog.tables.filter((table) => table.active).length} tables open</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openView('station', { station: 'kitchen' })}
-          className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <Flame className="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <span>
-            <span className="block text-sm font-semibold">Kitchen pass</span>
-            <span className="block text-xs text-muted-foreground">
-              {catalog.settings.stations.kitchen.mode === 'kds' ? 'Display board' : 'Thermal printer'}
-            </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => openView('station', { station: 'bar' })}
-          className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <ReceiptText className="size-5 shrink-0 text-primary" aria-hidden="true" />
-          <span>
-            <span className="block text-sm font-semibold">Bar pass</span>
-            <span className="block text-xs text-muted-foreground">
-              {catalog.settings.stations.bar.mode === 'kds' ? 'Display board' : 'Thermal printer'}
-            </span>
-          </span>
-        </button>
-      </div>
-
+      {businessMode.hospitality ? (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={() => openView('terminal', { tableId: null })}
+                  className="flex items-center gap-3 rounded-2xl border border-primary/35 bg-primary/10 px-4 py-3.5 text-left transition-colors hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <UtensilsCrossed className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-semibold">Take an order</span>
+                    <span className="block text-xs text-muted-foreground">Fire to kitchen & bar</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openView('floor')}
+                  className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <LayoutGrid className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-semibold">Floor plan</span>
+                    <span className="block text-xs text-muted-foreground">{catalog.tables.filter((table) => table.active).length} tables open</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openView('station', { station: 'kitchen' })}
+                  className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <Flame className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-semibold">Kitchen pass</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {catalog.settings.stations.kitchen.mode === 'kds' ? 'Display board' : 'Thermal printer'}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openView('station', { station: 'bar' })}
+                  className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <ReceiptText className="size-5 shrink-0 text-primary" aria-hidden="true" />
+                  <span>
+                    <span className="block text-sm font-semibold">Bar pass</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {catalog.settings.stations.bar.mode === 'kds' ? 'Display board' : 'Thermal printer'}
+                    </span>
+                  </span>
+                </button>
+              </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <button type="button" onClick={() => openView('terminal')} className="flex items-center gap-3 rounded-2xl border border-primary/35 bg-primary/10 px-4 py-3.5 text-left transition-colors hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <UtensilsCrossed className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span><span className="block text-sm font-semibold">Checkout</span><span className="block text-xs text-muted-foreground">Scan a barcode or search products</span></span>
+          </button>
+          <button type="button" onClick={() => openView('menu')} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <LayoutGrid className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span><span className="block text-sm font-semibold">Products & stock</span><span className="block text-xs text-muted-foreground">${catalog.items.length} products in catalogue</span></span>
+          </button>
+          <button type="button" onClick={() => openView('orders')} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <ReceiptText className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span><span className="block text-sm font-semibold">Sales & receipts</span><span className="block text-xs text-muted-foreground">View completed and pending sales</span></span>
+          </button>
+          <button type="button" onClick={() => openView('reports')} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <Flame className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span><span className="block text-sm font-semibold">Business reports</span><span className="block text-xs text-muted-foreground">Revenue, items sold and cash-up</span></span>
+          </button>
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold tracking-tight">On the line</h2>
+            <h2 className="font-display text-xl font-semibold tracking-tight">{businessMode.hospitality ? "On the line" : "Recent sales"}</h2>
             <button
               type="button"
               onClick={() => openView('orders')}
@@ -149,8 +171,8 @@ export function OverviewView() {
             <div className="mt-4">
               <EmptyState
                 icon={<Flame className="size-6" aria-hidden="true" />}
-                title="The line is clear"
-                description="New orders fired from the terminal will show up here and on the pass."
+                title={businessMode.hospitality ? "The line is clear" : "No open sales"}
+                description={businessMode.hospitality ? "New orders fired from the terminal will show up here and on the pass." : "Completed and pending sales will appear here as customers check out."}
               />
             </div>
           ) : (
