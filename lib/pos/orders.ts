@@ -343,17 +343,18 @@ export async function listStationOrders(station: Station, includeDone = true): P
 }
 
 async function nextSequence(db: Db, name: 'pos_order_number_seq' | 'pos_ticket_number_seq'): Promise<number> {
-  try {
-    const result = await db.query<{ nextval: string }>(`SELECT nextval('${name}') AS nextval`)
-    const value = Number(result.rows[0]?.nextval)
-    if (!Number.isSafeInteger(value) || value < 1) throw new Error(`Sequence ${name} returned an invalid value.`)
-    return value
-  } catch (error) {
-    // Older installations may not have the optional display-number sequences.
-    // Keep checkout available with a high-entropy fallback instead of failing every sale.
-    if ((error as { code?: string }).code !== '42P01') throw error
-    return randomInt(100_000_000, 1_000_000_000)
-  }
+  // to_regclass returns NULL when an older installation lacks this optional
+  // sequence. Unlike catching a missing-relation error, this keeps PostgreSQL's
+  // surrounding checkout transaction usable.
+  const result = await db.query<{ nextval: string | null }>(
+    'SELECT nextval(to_regclass($1)) AS nextval',
+    [name],
+  )
+  const raw = result.rows[0]?.nextval
+  if (raw == null) return randomInt(100_000_000, 1_000_000_000)
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`Sequence ${name} returned an invalid value.`)
+  return value
 }
 
 function buildOrderNumber(prefix: string, seq: number): string {
