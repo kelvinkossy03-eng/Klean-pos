@@ -19,7 +19,7 @@ const sans = DM_Sans({
 export const metadata: Metadata = {
   title: {
     default: 'Klean POS — business operating system',
-    template: '%s · Idera POS',
+    template: '%s · Klean POS',
   },
   description:
     'A flexible point-of-sale and business management system for retail shops, supermarkets, pharmacies, hospitality and more, with barcode checkout, inventory, staff controls and business reporting.',
