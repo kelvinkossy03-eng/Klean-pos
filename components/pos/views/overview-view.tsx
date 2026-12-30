@@ -153,6 +153,10 @@ export function OverviewView() {
             <Flame className="size-5 shrink-0 text-primary" aria-hidden="true" />
             <span><span className="block text-sm font-semibold">Business reports</span><span className="block text-xs text-muted-foreground">Revenue, items sold and cash-up</span></span>
           </button>
+          <button type="button" onClick={() => openView('inventory')} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <LayoutGrid className="size-5 shrink-0 text-primary" aria-hidden="true" />
+            <span><span className="block text-sm font-semibold">Inventory</span><span className="block text-xs text-muted-foreground">Stock levels, receiving and counts</span></span>
+          </button>
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-3">
