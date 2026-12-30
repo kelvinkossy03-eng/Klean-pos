@@ -7,10 +7,9 @@ import { usePos } from '@/components/pos/app-context'
 import { Button, Card, EmptyState, Field, Modal, Pill, SectionHeading, SelectInput, Spinner, TextInput } from '@/components/pos/ui'
 import { formatNaira } from '@/lib/pos/format'
 import { getBusinessMode, getItemBarcode } from '@/lib/pos/business'
-import type { InventoryMovement, PosMenuItem } from '@/lib/pos/types'
+import type { InventoryAdjustmentType, InventoryMovement, PosMenuItem } from '@/lib/pos/types'
 
 type MovementFilter = 'all' | 'low' | 'out'
-type AdjustmentType = 'receive' | 'remove' | 'count'
 
 async function movementsFetcher(url: string): Promise<{ movements: InventoryMovement[] }> {
   const response = await fetch(url, { cache: 'no-store' })
@@ -49,7 +48,7 @@ export function InventoryView() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<MovementFilter>('all')
   const [target, setTarget] = useState<PosMenuItem | null>(null)
-  const [movementType, setMovementType] = useState<AdjustmentType>('receive')
+  const [movementType, setMovementType] = useState<InventoryAdjustmentType>('receive')
   const [quantity, setQuantity] = useState('1')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -74,7 +73,7 @@ export function InventoryView() {
     })
   }, [trackedItems, filter, search, threshold])
 
-  function openAdjustment(item: PosMenuItem, type: AdjustmentType = 'receive') {
+  function openAdjustment(item: PosMenuItem, type: InventoryAdjustmentType = 'receive') {
     setTarget(item)
     setMovementType(type)
     setQuantity(type === 'count' ? String(item.stock ?? 0) : '1')
@@ -316,7 +315,7 @@ export function InventoryView() {
             </div>
             <Field label="Movement type">
               <SelectInput value={movementType} onChange={(event) => {
-                const next = event.target.value as AdjustmentType
+                const next = event.target.value as InventoryAdjustmentType
                 setMovementType(next)
                 setQuantity(next === 'count' ? String(target.stock ?? 0) : '1')
               }}>
