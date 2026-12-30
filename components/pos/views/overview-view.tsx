@@ -143,7 +143,7 @@ export function OverviewView() {
           </button>
           <button type="button" onClick={() => openView('menu')} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <LayoutGrid className="size-5 shrink-0 text-primary" aria-hidden="true" />
-            <span><span className="block text-sm font-semibold">Products & stock</span><span className="block text-xs text-muted-foreground">${catalog.items.length} products in catalogue</span></span>
+            <span><span className="block text-sm font-semibold">Products & stock</span><span className="block text-xs text-muted-foreground">{catalog.items.length} products in catalogue</span></span>
           </button>
           <button type="button" onClick={() => openView('orders')} className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3.5 text-left transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <ReceiptText className="size-5 shrink-0 text-primary" aria-hidden="true" />
