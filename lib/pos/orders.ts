@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { posPool } from '@/lib/pos/db'
 import { BadRequestError } from '@/lib/pos/http'
 import { getPosSettings } from '@/lib/pos/settings'
@@ -342,16 +343,30 @@ export async function listStationOrders(station: Station, includeDone = true): P
 }
 
 async function nextSequence(db: Db, name: 'pos_order_number_seq' | 'pos_ticket_number_seq'): Promise<number> {
-  const result = await db.query<{ nextval: string }>(`SELECT nextval('${name}') AS nextval`)
-  return Number(result.rows[0].nextval)
+  // to_regclass returns NULL when an older installation lacks this optional
+  // sequence. Unlike catching a missing-relation error, this keeps PostgreSQL's
+  // surrounding checkout transaction usable.
+  const result = await db.query<{ nextval: string | null }>(
+    'SELECT nextval(to_regclass($1)) AS nextval',
+    [name],
+  )
+  const raw = result.rows[0]?.nextval
+  if (raw == null) return randomInt(100_000_000, 1_000_000_000)
+  const value = Number(raw)
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`Sequence ${name} returned an invalid value.`)
+  return value
 }
 
 function buildOrderNumber(prefix: string, seq: number): string {
-  const now = new Date()
-  const yy = String(now.getFullYear()).slice(2)
-  const mm = String(now.getMonth() + 1).padStart(2, '0')
-  const dd = String(now.getDate()).padStart(2, '0')
-  return `${prefix}-${yy}${mm}${dd}-${String(seq).padStart(3, '0')}`
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    year: '2-digit',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((value) => value.type === type)?.value ?? '00'
+  const stamp = `${part('year')}${part('month')}${part('day')}`
+  return `${prefix}-${stamp}-${String(seq).padStart(3, '0')}`
 }
 
 function buildTicketNumber(station: Station, seq: number): string {
@@ -656,10 +671,17 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
 
     const orderNumber = await (async () => {
       if (input.orderNumber && /^[A-Z0-9-]{4,24}$/i.test(input.orderNumber)) {
-        const clash = await client.query('SELECT 1 FROM pos_orders WHERE order_number = $1', [input.orderNumber])
-        if (!clash.rowCount) return input.orderNumber.toUpperCase()
+        const candidate = input.orderNumber.toUpperCase()
+        const clash = await client.query('SELECT 1 FROM pos_orders WHERE upper(order_number) = $1', [candidate])
+        if (!clash.rowCount) return candidate
       }
-      return buildOrderNumber(settings.restaurant.orderPrefix || 'POS', await nextSequence(client, 'pos_order_number_seq'))
+      const prefix = settings.restaurant.orderPrefix || 'POS'
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        const candidate = buildOrderNumber(prefix, await nextSequence(client, 'pos_order_number_seq'))
+        const clash = await client.query('SELECT 1 FROM pos_orders WHERE upper(order_number) = $1', [candidate])
+        if (!clash.rowCount) return candidate
+      }
+      throw new BadRequestError('Could not allocate a unique order number. Please try again.')
     })()
 
     // Group lines by station to decide ticket readiness and print routing.
@@ -763,7 +785,20 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     for (const [station, stationItems] of stationLines) {
       const requiresPrep = stationItems.some((line) => line.fulfillment === 'made_to_order')
       const ticketStatus: TicketStatus = requiresPrep ? 'queued' : 'ready'
-      const ticketNumber = buildTicketNumber(station, await nextSequence(client, 'pos_ticket_number_seq'))
+      const ticketNumber = await (async () => {
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          const candidate = buildTicketNumber(station, await nextSequence(client, 'pos_ticket_number_seq'))
+          const clash = await client.query(
+            `SELECT 1 FROM pos_order_tickets t
+              JOIN pos_orders o ON o.id = t.order_id
+             WHERE t.ticket_number = $1 AND o.restaurant_id = $2 AND o.branch_id = $3
+             LIMIT 1`,
+            [candidate, tenant.restaurant_id, tenant.id],
+          )
+          if (!clash.rowCount) return candidate
+        }
+        throw new BadRequestError('Could not allocate a unique kitchen/bar ticket number. Please try again.')
+      })()
       const ticketResult = await client.query<TicketRow>(
         `INSERT INTO pos_order_tickets (order_id, station, ticket_number, status, requires_prep, created_at, ready_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,

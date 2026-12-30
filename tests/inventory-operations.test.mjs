@@ -55,3 +55,12 @@ test('inventory management is visible to management but not regular cashier navi
   assert.match(dashboard, /manager: \[[^\]]*'inventory'/)
   assert.match(dashboard, /inventory: \{ label: 'Inventory'/)
 })
+
+test('inventory view exports a spreadsheet-safe stock and replenishment snapshot', () => {
+  const view = read('components/pos/views/inventory-view.tsx')
+  assert.match(view, /function exportStockCsv\(\)/)
+  assert.match(view, /Suggested top-up to threshold \+ 1/)
+  assert.match(view, /const safe = \//)
+  assert.match(view, /Export stock CSV/)
+  assert.match(view, /URL\.revokeObjectURL/)
+})

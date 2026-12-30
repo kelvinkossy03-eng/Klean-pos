@@ -95,3 +95,23 @@ test('tenant-scoped query connections are destroyed if tenant cleanup fails', ()
   assert.match(db, /Could not clear query tenant scope; discarding connection/)
   assert.match(db, /client\.release\(resetError instanceof Error \? resetError/)
 })
+
+test('order and ticket numbering safely detects missing sequences without aborting a sale transaction', () => {
+  const orders = read('lib/pos/orders.ts')
+  assert.ok(orders.includes('SELECT nextval(to_regclass($1)) AS nextval'))
+  assert.ok(orders.includes('if (raw == null)'))
+  assert.ok(orders.includes('randomInt(100_000_000, 1_000_000_000)'))
+  assert.ok(orders.includes("timeZone: 'Africa/Lagos'"))
+  assert.ok(orders.includes('Could not allocate a unique order number'))
+  assert.ok(orders.includes('Could not allocate a unique kitchen/bar ticket number'))
+  assert.ok(!orders.includes("code?: string }).code !== '42P01'"))
+})
+
+test('sales-history CSV neutralizes spreadsheet formulas in untrusted order text', () => {
+  const reports = read('components/pos/views/reports-view.tsx')
+  assert.ok(reports.includes('function salesCsvCell(value: unknown)'))
+  assert.ok(reports.includes('map(salesCsvCell)'))
+  assert.ok(reports.includes('text/csv;charset=utf-8'))
+  assert.ok(reports.includes('URL.revokeObjectURL'))
+  assert.ok(reports.includes('const safe = /^'))
+})
