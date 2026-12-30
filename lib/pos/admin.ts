@@ -446,14 +446,14 @@ export async function getInventoryMovements(): Promise<InventoryMovement[]> {
       const quantity = Number(item.quantity)
       const movementType = typeof item.movementType === 'string'
         ? item.movementType
-         : row.action === 'inventory.stock_reserved'
+        : row.action === 'inventory.stock_reserved'
           ? 'order_reservation'
           : row.action === 'inventory.sale_reversed'
             ? 'sale_reversal'
             : 'adjustment'
       const quantityDelta = Number.isFinite(rawDelta)
         ? rawDelta
-        : movementType === 'sale'
+        : movementType === 'sale' || movementType === 'order_reservation'
           ? -Math.abs(quantity || 0)
           : movementType === 'sale_reversal'
             ? Math.abs(quantity || 0)
