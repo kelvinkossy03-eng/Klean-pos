@@ -107,9 +107,9 @@ test('order and ticket numbering survives installations missing optional Postgre
 
 test('sales-history CSV neutralizes spreadsheet formulas in untrusted order text', () => {
   const reports = read('components/pos/views/reports-view.tsx')
-  assert.match(reports, /function salesCsvCell\\(value: unknown\\)/)
-  assert.match(reports, /const safe = \\/)
-  assert.match(reports, /map\\(salesCsvCell\\)/)
-  assert.match(reports, /text\\/csv;charset=utf-8/)
-  assert.match(reports, /URL\\.revokeObjectURL/)
+  assert.ok(reports.includes('function salesCsvCell(value: unknown)'))
+  assert.ok(reports.includes('map(salesCsvCell)'))
+  assert.ok(reports.includes('text/csv;charset=utf-8'))
+  assert.ok(reports.includes('URL.revokeObjectURL'))
+  assert.ok(reports.includes('const safe = /^'))
 })
