@@ -299,6 +299,165 @@ export async function deleteCategory(id: number): Promise<void> {
   if (!result.rowCount) throw new BadRequestError('Category not found in the active branch.')
 }
 
+export type InventoryAdjustmentType = 'receive' | 'remove' | 'count'
+
+export interface InventoryMovement {
+  id: string
+  movementType: string
+  itemId: number
+  itemName: string
+  quantityDelta: number
+  stockBefore: number | null
+  stockAfter: number | null
+  reason: string
+  actorName: string
+  reference: string | null
+  createdAt: string
+}
+
+export async function adjustInventoryStock(
+  input: { itemId: number; movementType: InventoryAdjustmentType; quantity: number; reason: string },
+  actor: { userId: string; name: string },
+): Promise<{ itemId: number; itemName: string; stockBefore: number; stockAfter: number; quantityDelta: number }> {
+  const branch = await getActiveBranchContext()
+  if (!Number.isSafeInteger(input.itemId) || input.itemId < 1) throw new BadRequestError('Choose a valid product.')
+  if (!Number.isSafeInteger(input.quantity) || input.quantity < 0 || input.quantity > 100_000) {
+    throw new BadRequestError('Enter a valid whole-number stock quantity.')
+  }
+  if (input.movementType !== 'count' && input.quantity < 1) {
+    throw new BadRequestError('Quantity must be at least one.')
+  }
+  const reason = input.reason.trim().slice(0, 240)
+  if (reason.length < 3) throw new BadRequestError('Enter a reason for this stock movement.')
+
+  const client = await posPool.connect()
+  try {
+    await client.query('BEGIN')
+    const itemResult = await client.query<{ id: number; name: string; track_stock: boolean; stock: number | null }>(
+      `SELECT id, name, track_stock, stock FROM pos_menu_items
+        WHERE id=$1 AND branch_id=$2 AND restaurant_id=$3
+        FOR UPDATE`,
+      [input.itemId, branch.branchId, branch.restaurantId],
+    )
+    const item = itemResult.rows[0]
+    if (!item) throw new BadRequestError('Product not found in the active branch.')
+    if (!item.track_stock || item.stock == null) {
+      throw new BadRequestError('Enable stock tracking for this product before adjusting its quantity.')
+    }
+
+    const stockBefore = Number(item.stock)
+    const stockAfter = input.movementType === 'count'
+      ? input.quantity
+      : input.movementType === 'receive'
+        ? stockBefore + input.quantity
+        : stockBefore - input.quantity
+    if (stockAfter < 0) throw new BadRequestError(`Only ${stockBefore} unit(s) are available to remove.`)
+    if (stockAfter > 100_000) throw new BadRequestError('The resulting stock quantity is too large.')
+    const quantityDelta = stockAfter - stockBefore
+    if (quantityDelta === 0) throw new BadRequestError('The physical count matches the recorded quantity; no adjustment is needed.')
+
+    const updated = await client.query<{ stock: number }>(
+      `UPDATE pos_menu_items SET stock=$1, updated_at=now()
+        WHERE id=$2 AND branch_id=$3 AND restaurant_id=$4 AND track_stock=true
+        RETURNING stock`,
+      [stockAfter, input.itemId, branch.branchId, branch.restaurantId],
+    )
+    if (!updated.rows[0]) throw new BadRequestError('Stock could not be updated. Refresh and try again.')
+
+    const movement = await client.query(
+      `INSERT INTO pos_audit_log
+        (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
+       VALUES ($1,$2,$3,$4,'inventory.stock_adjusted','product',$5,$6::jsonb)
+       RETURNING id`,
+      [
+        branch.restaurantId,
+        branch.branchId,
+        actor.userId,
+        actor.name,
+        String(input.itemId),
+        JSON.stringify({
+          movementType: input.movementType,
+          itemId: input.itemId,
+          itemName: item.name,
+          quantityDelta,
+          stockBefore,
+          stockAfter,
+          reason,
+        }),
+      ],
+    )
+    if (!movement.rowCount) throw new BadRequestError('The stock movement could not be recorded.')
+    await client.query('COMMIT')
+    return { itemId: input.itemId, itemName: item.name, stockBefore, stockAfter, quantityDelta }
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
+}
+
+export async function getInventoryMovements(): Promise<InventoryMovement[]> {
+  const result = await posPool.query<{
+    id: number
+    actor_name: string
+    action: string
+    entity_type: string
+    entity_id: string | null
+    metadata: Record<string, unknown> | null
+    created_at: Date
+  }>(
+    `SELECT id, actor_name, action, entity_type, entity_id, metadata, created_at
+       FROM pos_audit_log
+      WHERE action IN ('inventory.stock_adjusted','inventory.stock_reserved','inventory.sale_reversed')
+      ORDER BY id DESC
+      LIMIT 100`,
+  )
+
+  const movements: InventoryMovement[] = []
+  for (const row of result.rows) {
+    const metadata = row.metadata ?? {}
+    const reference = row.entity_type === 'order' ? row.entity_id : null
+    const sourceItems = Array.isArray(metadata.items) ? metadata.items : [metadata]
+    for (const [index, source] of sourceItems.entries()) {
+      if (!source || typeof source !== 'object') continue
+      const item = source as Record<string, unknown>
+      const itemId = Number(item.itemId ?? item.menuItemId ?? (row.entity_type === 'product' ? row.entity_id : NaN))
+      if (!Number.isSafeInteger(itemId) || itemId < 1) continue
+      const rawDelta = Number(item.quantityDelta)
+      const quantity = Number(item.quantity)
+      const movementType = typeof item.movementType === 'string'
+        ? item.movementType
+        : row.action === 'inventory.stock_reserved'
+          ? 'sale'
+          : row.action === 'inventory.sale_reversed'
+            ? 'sale_reversal'
+            : 'adjustment'
+      const quantityDelta = Number.isFinite(rawDelta)
+        ? rawDelta
+        : movementType === 'sale'
+          ? -Math.abs(quantity || 0)
+          : movementType === 'sale_reversal'
+            ? Math.abs(quantity || 0)
+            : 0
+      movements.push({
+        id: `${row.id}:${index}`,
+        movementType,
+        itemId,
+        itemName: typeof item.itemName === 'string' ? item.itemName : typeof item.name === 'string' ? item.name : 'Product',
+        quantityDelta,
+        stockBefore: Number.isFinite(Number(item.stockBefore)) ? Number(item.stockBefore) : null,
+        stockAfter: Number.isFinite(Number(item.stockAfter)) ? Number(item.stockAfter) : null,
+        reason: typeof item.reason === 'string' ? item.reason : row.action === 'inventory.stock_reserved' ? 'Product sold' : row.action === 'inventory.sale_reversed' ? 'Sale voided; stock returned' : '',
+        actorName: row.actor_name,
+        reference,
+        createdAt: row.created_at.toISOString(),
+      })
+    }
+  }
+  return movements.slice(0, 100)
+}
+
 export async function saveTable(input: { id?: number; label: string; zone: string; seats: number; active: boolean }): Promise<void> {
   const branch = await getActiveBranchContext()
   if (input.id) {
