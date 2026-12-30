@@ -545,12 +545,14 @@ export function MenuView() {
             <TextInput value={categoryDraft.description} onChange={(event) => setCategoryDraft({ ...categoryDraft, description: event.target.value })} maxLength={300} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Default station">
-              <SelectInput value={categoryDraft.stationDefault} onChange={(event) => setCategoryDraft({ ...categoryDraft, stationDefault: event.target.value as Station })}>
-                <option value="kitchen">Kitchen</option>
-                <option value="bar">Bar</option>
-              </SelectInput>
-            </Field>
+            {businessMode.hospitality && (
+              <Field label="Default station">
+                <SelectInput value={categoryDraft.stationDefault} onChange={(event) => setCategoryDraft({ ...categoryDraft, stationDefault: event.target.value as Station })}>
+                  <option value="kitchen">Kitchen</option>
+                  <option value="bar">Bar</option>
+                </SelectInput>
+              </Field>
+            )}
             <div className="rounded-xl border border-border bg-background/40 px-3">
               <Toggle label="Category active" checked={categoryDraft.active} onChange={(value) => setCategoryDraft({ ...categoryDraft, active: value })} />
             </div>
