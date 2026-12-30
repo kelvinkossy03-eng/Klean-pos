@@ -419,6 +419,24 @@ export interface PosMenuItem {
   sortOrder: number
 }
 
+export type InventoryAdjustmentType = 'receive' | 'remove' | 'count'
+
+export type InventoryMovementType = 'receive' | 'remove' | 'count' | 'sale' | 'sale_reversal' | 'adjustment'
+
+export interface InventoryMovement {
+  id: string
+  movementType: InventoryMovementType | string
+  itemId: number
+  itemName: string
+  quantityDelta: number
+  stockBefore: number | null
+  stockAfter: number | null
+  reason: string
+  actorName: string
+  reference: string | null
+  createdAt: string
+}
+
 export interface PosTable {
   id: number
   label: string

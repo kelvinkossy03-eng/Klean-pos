@@ -566,6 +566,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     // Reserve tracked inventory with a conditional update inside the order transaction.
     // The database condition prevents concurrent tills from overselling the same stock.
     const stockDemand = new Map<number, number>()
+    const stockMovementItems: { menuItemId: number; itemName: string; quantity: number; quantityDelta: number; stockBefore: number; stockAfter: number; movementType: 'order_reservation' }[] = []
     for (const line of lines) {
       const menuItem = menuById.get(line.menuItemId)
       if (menuItem?.track_stock) {
@@ -577,13 +578,25 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         `UPDATE pos_menu_items
             SET stock = stock - $1, updated_at = now()
           WHERE id = $2 AND track_stock = true AND stock IS NOT NULL AND stock >= $1
-          RETURNING id`,
+          RETURNING id, stock`,
         [quantity, menuItemId],
       )
       if (!reserved.rowCount) {
         const item = menuById.get(menuItemId)
         throw new BadRequestError(`Not enough stock for ${item?.name ?? 'one of the selected items'}.`)
       }
+      const item = menuById.get(menuItemId)
+      const stockBefore = Number(item?.stock ?? 0)
+      const stockAfter = Number(reserved.rows[0].stock)
+      stockMovementItems.push({
+        menuItemId,
+        itemName: item?.name ?? 'Product',
+        quantity,
+        quantityDelta: stockAfter - stockBefore,
+        stockBefore,
+        stockAfter,
+        movementType: 'order_reservation',
+      })
     }
 
     const subtotal = lines.reduce((sum, line) => sum + line.lineTotalNaira, 0)
@@ -717,7 +730,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
           actor.userId,
           actor.name,
           String(orderRow.id),
-          JSON.stringify({ items: Array.from(stockDemand, ([menuItemId, quantity]) => ({ menuItemId, quantity })) }),
+          JSON.stringify({ items: stockMovementItems }),
         ],
       )
       if (!reservation.rowCount) throw new BadRequestError('Could not record the inventory reservation.')
@@ -1166,12 +1179,40 @@ export async function cancelOrder(orderId: number, reason: string, actor: Actor)
         ORDER BY id DESC LIMIT 1`,
       [String(orderId)],
     )
+    const reversedItems: { menuItemId: number; itemName: string; quantity: number; quantityDelta: number; stockBefore: number; stockAfter: number; movementType: 'sale_reversal' }[] = []
     for (const item of reservation.rows[0]?.metadata?.items ?? []) {
       if (!Number.isSafeInteger(item.menuItemId) || !Number.isSafeInteger(item.quantity) || item.quantity < 1) continue
+      const productResult = await client.query<{ name: string; stock: number | null; track_stock: boolean }>(
+        `SELECT name, stock, track_stock FROM pos_menu_items
+          WHERE id=$1 AND branch_id=$2 AND restaurant_id=$3
+          FOR UPDATE`,
+        [item.menuItemId, order.branch_id, order.restaurant_id],
+      )
+      const product = productResult.rows[0]
+      if (!product?.track_stock || product.stock == null) continue
+      const stockBefore = Number(product.stock)
+      const stockAfter = stockBefore + item.quantity
       await client.query(
-        `UPDATE pos_menu_items SET stock = stock + $1, updated_at = now()
-          WHERE id = $2 AND track_stock = true AND stock IS NOT NULL`,
-        [item.quantity, item.menuItemId],
+        `UPDATE pos_menu_items SET stock = $1, updated_at = now()
+          WHERE id = $2 AND branch_id = $3 AND restaurant_id = $4 AND track_stock = true`,
+        [stockAfter, item.menuItemId, order.branch_id, order.restaurant_id],
+      )
+      reversedItems.push({
+        menuItemId: item.menuItemId,
+        itemName: product.name,
+        quantity: item.quantity,
+        quantityDelta: item.quantity,
+        stockBefore,
+        stockAfter,
+        movementType: 'sale_reversal',
+      })
+    }
+    if (reversedItems.length > 0) {
+      await client.query(
+        `INSERT INTO pos_audit_log
+          (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
+         VALUES ($1,$2,$3,$4,'inventory.sale_reversed','order',$5,$6::jsonb)`,
+        [order.restaurant_id, order.branch_id, actor.userId, actor.name, String(orderId), JSON.stringify({ items: reversedItems, reason: normalizedReason })],
       )
     }
 

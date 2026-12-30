@@ -22,6 +22,7 @@ export type ViewId =
   | 'orders'
   | 'station'
   | 'menu'
+  | 'inventory'
   | 'staff'
   | 'reports'
   | 'devices'

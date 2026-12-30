@@ -9,6 +9,8 @@ import {
   deleteTable,
   getTodayReport,
   getSalesHistory,
+  getInventoryMovements,
+  adjustInventoryStock,
   getRestaurantTodayReport,
   listDevices,
   listStaff,
@@ -31,6 +33,7 @@ export async function GET(request: Request) {
     const resource = new URL(request.url).searchParams.get('resource')
     if (resource === 'staff') return NextResponse.json({ staff: await listStaff() })
     if (resource === 'devices') return NextResponse.json({ devices: await listDevices() })
+    if (resource === 'inventory') return NextResponse.json({ movements: await getInventoryMovements() })
     if (resource === 'report') return NextResponse.json({ report: await getTodayReport() })
     if (resource === 'sales-history') {
       const params = new URL(request.url).searchParams
@@ -88,6 +91,13 @@ const menuItemSchema = z.object({
   options: z.array(optionGroupSchema).max(8),
 })
 
+const inventoryAdjustmentSchema = z.object({
+  itemId: z.number().int().positive(),
+  movementType: z.enum(['receive', 'remove', 'count']),
+  quantity: z.number().int().min(0).max(100_000),
+  reason: z.string().trim().min(3).max(240),
+})
+
 const categorySchema = z.object({
   id: z.number().int().positive().optional(),
   name: z.string().trim().min(2).max(60),
@@ -139,6 +149,11 @@ export async function POST(request: Request) {
     const action = typeof body.action === 'string' ? body.action : ''
 
     switch (action) {
+      case 'inventory.stock.adjust': {
+        const input = inventoryAdjustmentSchema.parse(body.payload)
+        const result = await adjustInventoryStock(input, { userId: context.user.id, name: context.user.name })
+        return NextResponse.json({ result })
+      }
       case 'menu.item.save': {
         const input = menuItemSchema.parse(body.payload)
         const item = await saveMenuItem(input)
