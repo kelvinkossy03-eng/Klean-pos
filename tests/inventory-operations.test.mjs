@@ -25,6 +25,7 @@ test('sales record on-hand quantities before and after the stock decrement', () 
   assert.match(orders, /stockMovementItems/)
   assert.match(orders, /RETURNING id, stock/)
   assert.match(orders, /quantityDelta: stockAfter - stockBefore/)
+  assert.match(orders, /movementType: 'order_reservation'/)
   assert.match(orders, /JSON\.stringify\(\{ items: stockMovementItems \}\)/)
 })
 
