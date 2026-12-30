@@ -160,7 +160,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
 
   function openItem(item: PosMenuItem) {
     const needsDialog =
-      item.options.length > 0 || settings?.operations.allowItemNotes || item.fulfillment === 'made_to_order'
+      item.options.length > 0 || settings?.operations.allowItemNotes || (businessMode.hospitality && item.fulfillment === 'made_to_order')
     if (!needsDialog) {
       addLine({
         menuItemId: item.id,
