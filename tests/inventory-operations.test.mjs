@@ -23,7 +23,8 @@ test('manual inventory adjustments lock the item and save stock plus audit entry
 test('sales record on-hand quantities before and after the stock decrement', () => {
   const orders = read('lib/pos/orders.ts')
   assert.match(orders, /stockMovementItems/)
-  assert.match(orders, /RETURNING id, stock/)
+  assert.match(orders, /RETURNING id, stock, stock \+ \$1 AS stock_before/)
+  assert.match(orders, /Number\(reserved\.rows\[0\]\.stock_before\)/)
   assert.match(orders, /quantityDelta: stockAfter - stockBefore/)
   assert.match(orders, /movementType: 'order_reservation'/)
   assert.match(orders, /JSON\.stringify\(\{ items: stockMovementItems \}\)/)

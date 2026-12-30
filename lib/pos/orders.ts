@@ -574,11 +574,11 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
       }
     }
     for (const [menuItemId, quantity] of stockDemand) {
-      const reserved = await client.query(
+      const reserved = await client.query<{ id: number; stock: number; stock_before: number }>(
         `UPDATE pos_menu_items
             SET stock = stock - $1, updated_at = now()
           WHERE id = $2 AND track_stock = true AND stock IS NOT NULL AND stock >= $1
-          RETURNING id, stock`,
+          RETURNING id, stock, stock + $1 AS stock_before`,
         [quantity, menuItemId],
       )
       if (!reserved.rowCount) {
@@ -586,7 +586,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         throw new BadRequestError(`Not enough stock for ${item?.name ?? 'one of the selected items'}.`)
       }
       const item = menuById.get(menuItemId)
-      const stockBefore = Number(item?.stock ?? 0)
+      const stockBefore = Number(reserved.rows[0].stock_before)
       const stockAfter = Number(reserved.rows[0].stock)
       stockMovementItems.push({
         menuItemId,
