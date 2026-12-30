@@ -3,6 +3,7 @@ import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
 import { posPool } from '@/lib/pos/db'
 import { requireApiRoles, requireApiStaff } from '@/lib/pos/session'
 import { MANAGEMENT_ROLES } from '@/lib/pos/types'
+import type { PoolClient } from 'pg'
 
 type CashSessionRow = {
   id: number
@@ -22,6 +23,7 @@ type CashSessionRow = {
 }
 
 async function audit(
+  client: PoolClient,
   branchId: number,
   restaurantId: number,
   userId: string,
@@ -30,7 +32,7 @@ async function audit(
   entityId: number,
   metadata: Record<string, unknown>,
 ) {
-  await posPool.query(
+  await client.query(
     `INSERT INTO pos_audit_log
      (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
      VALUES ($1,$2,$3,$4,$5,'cash_session',$6,$7::jsonb)`,
@@ -47,10 +49,11 @@ export async function GET() {
         `SELECT cs.*, u.name AS staff_name, u.email AS staff_email
            FROM pos_cash_sessions cs
            JOIN "user" u ON u.id = cs.staff_user_id
-          WHERE ($1::boolean OR cs.staff_user_id = $2)
+          WHERE cs.restaurant_id=$3 AND cs.branch_id=$4
+            AND ($1::boolean OR cs.staff_user_id = $2)
           ORDER BY cs.opened_at DESC
           LIMIT 50`,
-        [isManagement, context.user.id],
+        [isManagement, context.user.id, context.restaurantId, context.branchId],
       ),
       posPool.query<{
         staff_user_id: string
@@ -69,9 +72,11 @@ export async function GET() {
                 COALESCE(sum(tendered_naira),0)::int AS tendered_naira,
                 COALESCE(sum(change_given_naira),0)::int AS change_given_naira
            FROM pos_order_payments
-          WHERE status = 'captured' AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos')
+          WHERE status = 'captured' AND restaurant_id=$1 AND branch_id=$2
+            AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Africa/Lagos') AT TIME ZONE 'Africa/Lagos')
           GROUP BY recorded_by_user_id, recorded_by_name, method
           ORDER BY total_naira DESC`,
+        [context.restaurantId, context.branchId],
       ),
     ])
     return NextResponse.json({
@@ -109,9 +114,9 @@ export async function POST(request: Request) {
         )
         const existing = await client.query<{ id: number }>(
           `SELECT id FROM pos_cash_sessions
-            WHERE branch_id=$1 AND staff_user_id=$2 AND status='open'
+            WHERE branch_id=$1 AND restaurant_id=$2 AND staff_user_id=$3 AND status='open'
             LIMIT 1 FOR UPDATE`,
-          [context.branchId, context.user.id],
+          [context.branchId, context.restaurantId, context.user.id],
         )
         if (existing.rowCount) throw new BadRequestError('You already have an open cash session. Submit its cash count before starting another.')
         const inserted = await client.query<CashSessionRow>(
@@ -121,6 +126,9 @@ export async function POST(request: Request) {
           [context.restaurantId, context.branchId, context.user.id, openingFloat, notes],
         )
         session = inserted.rows[0]
+        await audit(client, context.branchId, context.restaurantId, context.user.id, context.user.name, 'cash_session.opened', Number(session.id), {
+          openingFloatNaira: openingFloat,
+        })
         await client.query('COMMIT')
       } catch (error) {
         await client.query('ROLLBACK').catch(() => undefined)
@@ -129,9 +137,6 @@ export async function POST(request: Request) {
         client.release()
       }
       if (!session) throw new BadRequestError('Could not open the cash session.')
-      await audit(context.branchId, context.restaurantId, context.user.id, context.user.name, 'cash_session.opened', Number(session.id), {
-        openingFloatNaira: openingFloat,
-      })
       return NextResponse.json({ session })
     }
 
@@ -148,8 +153,8 @@ export async function POST(request: Request) {
       try {
         await client.query('BEGIN')
         const selected = await client.query<CashSessionRow>(
-          'SELECT * FROM pos_cash_sessions WHERE id=$1 FOR UPDATE',
-          [sessionId],
+          'SELECT * FROM pos_cash_sessions WHERE id=$1 AND restaurant_id=$2 AND branch_id=$3 FOR UPDATE',
+          [sessionId, context.restaurantId, context.branchId],
         )
         const session = selected.rows[0]
         if (!session || session.status !== 'open') throw new BadRequestError('This cash session is no longer open.')
@@ -160,18 +165,26 @@ export async function POST(request: Request) {
           `SELECT COALESCE(sum(amount_naira),0)::int AS total
              FROM pos_order_payments
             WHERE recorded_by_user_id=$1 AND method='cash' AND status='captured'
-              AND created_at >= $2 AND created_at < now()`,
-          [session.staff_user_id, session.opened_at],
+              AND created_at >= $2 AND created_at < now()
+              AND restaurant_id=$3 AND branch_id=$4`,
+          [session.staff_user_id, session.opened_at, context.restaurantId, context.branchId],
         )
         const expected = Number(session.opening_float_naira) + Number(payments.rows[0]?.total ?? 0)
         const result = await client.query<CashSessionRow>(
           `UPDATE pos_cash_sessions
-              SET expected_cash_naira=$1, counted_cash_naira=$2, variance_naira=$2-$1,
+              SET expected_cash_naira=$1, counted_cash_naira=$2,
+                  variance_naira=($2::integer - $1::integer),
                   status='submitted', closed_at=now(), closed_by_user_id=$3
-            WHERE id=$4 AND status='open' RETURNING *`,
-          [expected, countedCash, context.user.id, sessionId],
+            WHERE id=$4 AND restaurant_id=$5 AND branch_id=$6 AND status='open' RETURNING *`,
+          [expected, countedCash, context.user.id, sessionId, context.restaurantId, context.branchId],
         )
         submitted = result.rows[0]
+        if (!submitted) throw new BadRequestError('Could not submit this cash session.')
+        await audit(client, context.branchId, context.restaurantId, context.user.id, context.user.name, 'cash_session.submitted', sessionId, {
+          expectedCashNaira: submitted.expected_cash_naira,
+          countedCashNaira: submitted.counted_cash_naira,
+          varianceNaira: submitted.variance_naira,
+        })
         await client.query('COMMIT')
       } catch (error) {
         await client.query('ROLLBACK')
@@ -180,11 +193,6 @@ export async function POST(request: Request) {
         client.release()
       }
       if (!submitted) throw new BadRequestError('Could not submit this cash session.')
-      await audit(context.branchId, context.restaurantId, context.user.id, context.user.name, 'cash_session.submitted', sessionId, {
-        expectedCashNaira: submitted.expected_cash_naira,
-        countedCashNaira: submitted.counted_cash_naira,
-        varianceNaira: submitted.variance_naira,
-      })
       return NextResponse.json({ session: submitted })
     }
 
@@ -195,19 +203,32 @@ export async function POST(request: Request) {
       if (!Number.isSafeInteger(sessionId) || sessionId <= 0) throw new BadRequestError('Select a valid cash session.')
       if (!decision) throw new BadRequestError('Choose approve or reject.')
       const note = typeof body.note === 'string' ? body.note.trim().slice(0, 240) : ''
-      const result = await posPool.query<CashSessionRow>(
-        `UPDATE pos_cash_sessions
-            SET status=$1, reviewed_by_user_id=$2, reviewed_at=now(),
-                notes=CASE WHEN $3='' THEN notes ELSE $3 END
-          WHERE id=$4 AND status='submitted' RETURNING *`,
-        [decision, manager.user.id, note, sessionId],
-      )
-      if (!result.rows[0]) throw new BadRequestError('This cash session has already been reviewed or is not submitted.')
-      await audit(manager.branchId, manager.restaurantId, manager.user.id, manager.user.name, `cash_session.${decision}`, sessionId, {
-        varianceNaira: result.rows[0].variance_naira,
-        note,
-      })
-      return NextResponse.json({ session: result.rows[0] })
+      const client = await posPool.connect()
+      let reviewed: CashSessionRow | undefined
+      try {
+        await client.query('BEGIN')
+        const result = await client.query<CashSessionRow>(
+          `UPDATE pos_cash_sessions
+              SET status=$1, reviewed_by_user_id=$2, reviewed_at=now(),
+                  notes=CASE WHEN $3='' THEN notes ELSE $3 END
+            WHERE id=$4 AND restaurant_id=$5 AND branch_id=$6 AND status='submitted' RETURNING *`,
+          [decision, manager.user.id, note, sessionId, manager.restaurantId, manager.branchId],
+        )
+        reviewed = result.rows[0]
+        if (!reviewed) throw new BadRequestError('This cash session has already been reviewed or is not submitted.')
+        await audit(client, manager.branchId, manager.restaurantId, manager.user.id, manager.user.name, `cash_session.${decision}`, sessionId, {
+          varianceNaira: reviewed.variance_naira,
+          note,
+        })
+        await client.query('COMMIT')
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw error
+      } finally {
+        client.release()
+      }
+      if (!reviewed) throw new BadRequestError('Could not review this cash session.')
+      return NextResponse.json({ session: reviewed })
     }
 
     throw new BadRequestError('Unknown cash session action.')
