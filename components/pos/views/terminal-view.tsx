@@ -6,6 +6,7 @@ import { usePos, type StaffVerificationInput } from '@/components/pos/app-contex
 import { Button, Card, Field, Modal, Pill, SelectInput, TextInput } from '@/components/pos/ui'
 import { formatNaira } from '@/lib/pos/format'
 import { buildReceiptPayload } from '@/lib/pos/payloads'
+import { getBusinessMode, getItemBarcode } from '@/lib/pos/business'
 import {
   FULFILLMENT_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -96,6 +97,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
   }, [terminalTableId])
 
   const settings = catalog?.settings
+  const businessMode = settings ? getBusinessMode(settings.restaurant.businessType ?? 'restaurant') : getBusinessMode('restaurant')
   const tableMode = settings?.operation.tableMode ?? 'optional'
   const tableRequired = tableMode === 'required' || (tableMode !== 'disabled' && Boolean(settings?.service.requireTable))
   const enabledOrderTypes = useMemo(() => {
@@ -123,6 +125,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
     if (!normalizedSearch) return true
     return (
       item.name.toLowerCase().includes(normalizedSearch) ||
+      getItemBarcode(item.tags).toLowerCase().includes(normalizedSearch) ||
       item.description.toLowerCase().includes(normalizedSearch) ||
       item.tags.some((tag) => tag.toLowerCase().includes(normalizedSearch))
     )
@@ -368,7 +371,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
   const cartPanel = (
     <div className="space-y-4">
       <div>
-        <p className="text-xs font-semibold tracking-[0.16em] text-muted-foreground uppercase">Order type</p>
+        <p className="text-xs font-semibold tracking-[0.16em] text-muted-foreground uppercase">{businessMode.hospitality ? 'Order type' : 'Sale type'}</p>
         <div className="mt-2 grid grid-cols-3 gap-1.5">
           {enabledOrderTypes.map((type) => (
             <button
@@ -492,7 +495,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
       )}
 
       <div className="space-y-3 border-t border-border pt-3">
-        <Field label="Kitchen / bar note">
+        <Field label={businessMode.hospitality ? 'Kitchen / bar note' : 'Sale note'}>
           <TextInput value={orderNotes} onChange={(event) => setOrderNotes(event.target.value)} maxLength={500} placeholder="e.g. serve drinks first" />
         </Field>
 
@@ -570,7 +573,7 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
           )}
           {((settings.payments.allowPayLater && !settings.service.requirePaymentBeforeFire) || isManagement) && (
             <Button size="lg" variant="outline" onClick={() => void fireOrder(null)} disabled={cart.length === 0 || submitting}>
-              {submitting ? 'Sending…' : 'Fire order · pay later'}
+              {submitting ? (businessMode.hospitality ? 'Sending…' : 'Saving…') : businessMode.hospitality ? 'Fire order · pay later' : 'Save sale · pay later'}
             </Button>
           )}
         </div>
@@ -582,11 +585,11 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-semibold tracking-tight">{salesDisplay ? 'Sales Display' : 'Take order'}</h1>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">{salesDisplay ? businessMode.quickSaleLabel : businessMode.checkoutLabel}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {salesDisplay
               ? 'Build the order here. The staff member confirms with an NFC card and PIN, or staff code and PIN.'
-              : <>Taking orders as {role === actualRole ? '' : `${role} view · `}{session.user.name}. {online ? 'Connected' : 'Offline — orders queue on this device.'}</>}
+              : <>{businessMode.hospitality ? 'Taking orders' : 'Processing sales'} as {role === actualRole ? '' : `${role} view · `}{session.user.name}. {online ? 'Connected' : 'Offline — saved sales queue on this device.'}</>}
           </p>
         </div>
         {salesDisplay && (
@@ -601,14 +604,23 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search the menu…"
-            aria-label="Search the menu"
+            placeholder={businessMode.hospitality ? 'Search the menu…' : 'Scan barcode or search products…'}
+            aria-label={businessMode.hospitality ? 'Search the menu' : 'Scan barcode or search products'}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || businessMode.hospitality) return
+              const scanned = catalog.items.find((item) => getItemBarcode(item.tags).toLowerCase() === normalizedSearch)
+              if (scanned && scanned.available && !(scanned.trackStock && (scanned.stock ?? 0) <= 0)) {
+                event.preventDefault()
+                openItem(scanned)
+                setSearch('')
+              }
+            }}
             className="focus-frame h-11 w-full rounded-full border border-border bg-card pr-4 pl-10 text-sm outline-none placeholder:text-muted-foreground/70"
           />
         </div>
       </div>
 
-      {orderType === 'dine_in' && settings.operation.platesEnabled && (
+      {businessMode.hospitality && orderType === 'dine_in' && settings.operation.platesEnabled && (
         <section aria-label="Guest plates" className="rounded-2xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -708,14 +720,14 @@ export function TerminalView({ salesDisplay = false }: { salesDisplay?: boolean 
                       <span className="flex items-end justify-between gap-1">
                         <span className="font-mono text-sm font-semibold tabular-nums">{formatNaira(item.priceNaira)}</span>
                         <span className="flex flex-col items-end gap-1">
-                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.62rem] font-semibold text-muted-foreground">
+                          {businessMode.hospitality && <span className="rounded-full bg-secondary px-2 py-0.5 text-[0.62rem] font-semibold text-muted-foreground">
                             {STATION_LABELS[item.station]}
-                          </span>
+                          </span>}
                           {!item.available ? (
                             <span className="text-[0.62rem] font-semibold text-destructive">Unavailable</span>
                           ) : soldOut ? (
                             <span className="text-[0.62rem] font-semibold text-destructive">Sold out</span>
-                          ) : item.fulfillment === 'ready' ? (
+                          ) : businessMode.hospitality && item.fulfillment === 'ready' ? (
                             <span className="text-[0.62rem] font-semibold text-accent">Ready-made</span>
                           ) : item.trackStock && settings.operations.showStockCounts ? (
                             <span className="text-[0.62rem] font-semibold text-primary">{item.stock} left</span>
