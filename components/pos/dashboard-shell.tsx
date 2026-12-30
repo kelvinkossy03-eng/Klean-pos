@@ -446,7 +446,17 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
     [mutate, online, session.branchId, session.pairedDevice?.id],
   )
 
-  const allowedViews = ROLE_NAV[role]
+  const businessType = catalog?.settings.restaurant.businessType ?? 'restaurant'
+  const hospitalityMode = businessType === 'restaurant'
+  const allowedViews = useMemo<ViewId[]>(() => {
+    if (hospitalityMode) return ROLE_NAV[role]
+    if (role === 'kitchen' || role === 'bar') return ['orders']
+    return ROLE_NAV[role].filter((id) => id !== 'floor' && id !== 'station')
+  }, [hospitalityMode, role])
+  const safeDefaultView = allowedViews.includes(defaultView(role)) ? defaultView(role) : (allowedViews[0] ?? 'orders')
+  useEffect(() => {
+    if (!allowedViews.includes(view)) setView(safeDefaultView)
+  }, [allowedViews, safeDefaultView, view])
   const salesDisplayActive = view === 'sales-display'
   const isManagement = MANAGEMENT.includes(role)
   const canSwitchView = ROLE_PERMISSIONS[session.actualRole].length > 0
@@ -515,7 +525,14 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
   const cashierWorkspace = role === 'cashier'
 
   function navLabel(id: ViewId): string {
-    return id === 'station' ? stationLabel : NAV_META[id].label
+    if (id === 'station') return stationLabel
+    if (!hospitalityMode) {
+      if (id === 'terminal') return 'Checkout'
+      if (id === 'sales-display') return 'Quick sale'
+      if (id === 'menu') return 'Products & stock'
+      if (id === 'orders') return 'Sales'
+    }
+    return NAV_META[id].label
   }
 
   let content: ReactNode
@@ -824,8 +841,8 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
         <Modal
           open={branchCreateOpen}
           onClose={() => setBranchCreateOpen(false)}
-          title="Add a restaurant branch"
-          description="A separate branch workspace will be created with a copy of this branch’s menu, tables and operating settings. Orders and staff records remain separate."
+          title="Add a business branch"
+          description="A separate branch workspace will be created with a copy of this branch’s catalogue and operating settings. Sales and staff records remain separate."
           footer={
             <>
               <Button variant="outline" disabled={branchBusy} onClick={() => setBranchCreateOpen(false)}>Cancel</Button>
