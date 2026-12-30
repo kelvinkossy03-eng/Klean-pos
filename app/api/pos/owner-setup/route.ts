@@ -5,6 +5,7 @@ import { auth } from '@/lib/auth'
 import { pool } from '@/lib/db'
 import { BadRequestError, jsonError, readJson } from '@/lib/pos/http'
 import { DEFAULT_POS_SETTINGS } from '@/lib/pos/types'
+import { applyBusinessDefaults, DEFAULT_BUSINESS_CATEGORIES, isBusinessType } from '@/lib/pos/business'
 
 function makeSlug(value: string): string {
   return value
@@ -25,7 +26,9 @@ export async function POST(request: Request) {
 
     const body = await readJson(request) as Record<string, unknown>
     const restaurantName = typeof body.restaurantName === 'string' ? body.restaurantName.trim().slice(0, 120) : ''
-    if (restaurantName.length < 2) throw new BadRequestError('Enter a valid restaurant name.')
+    if (restaurantName.length < 2) throw new BadRequestError('Enter a valid business name.')
+    const businessType = body.businessType === undefined ? 'restaurant' : body.businessType
+    if (!isBusinessType(businessType)) throw new BadRequestError('Choose a supported business type.')
 
     const branchName = typeof body.branch === 'string' && body.branch.trim()
       ? body.branch.trim().slice(0, 100)
@@ -49,7 +52,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'This account is already connected to a restaurant. Open your existing dashboard instead.' }, { status: 409 })
     }
 
-    const branchSettings = {
+    const branchSettings = applyBusinessDefaults({
       ...DEFAULT_POS_SETTINGS,
       restaurant: {
         ...DEFAULT_POS_SETTINGS.restaurant,
@@ -60,7 +63,7 @@ export async function POST(request: Request) {
         city,
         state,
       },
-    }
+    }, businessType)
 
     let slug = makeSlug(restaurantName)
     const collision = await client.query('SELECT 1 FROM pos_restaurants WHERE slug = $1 LIMIT 1', [slug])
@@ -78,6 +81,13 @@ export async function POST(request: Request) {
       [restaurantId, branchName, address, city, state, phone],
     )
     const branchId = Number(branch.rows[0].id)
+    for (const [index, categoryName] of DEFAULT_BUSINESS_CATEGORIES[businessType].entries()) {
+      await client.query(
+        `INSERT INTO pos_categories (restaurant_id, branch_id, name, description, station_default, sort_order, active)
+         VALUES ($1, $2, $3, '', 'kitchen', $4, true)`,
+        [restaurantId, branchId, categoryName, index],
+      )
+    }
 
     await client.query(
       `UPDATE staff_profiles
@@ -107,13 +117,13 @@ export async function POST(request: Request) {
     await client.query(
       `INSERT INTO pos_audit_log (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
        VALUES ($1, $2, $3, $4, 'restaurant.created', 'restaurant', $1::text, $5::jsonb)`,
-      [restaurantId, branchId, userId, session.user.name ?? '', JSON.stringify({ plan: 'starter', initialBranch: branchName })],
+      [restaurantId, branchId, userId, session.user.name ?? '', JSON.stringify({ plan: 'starter', initialBranch: branchName, businessType })],
     )
     await client.query('COMMIT')
 
     const response = NextResponse.json({
       ok: true,
-      restaurant: { id: restaurantId, name: restaurantName, plan: 'starter' },
+      restaurant: { id: restaurantId, name: restaurantName, plan: 'starter', businessType },
       branch: { id: branchId, name: branchName },
     })
     response.cookies.set('pos_branch_id', String(branchId), {

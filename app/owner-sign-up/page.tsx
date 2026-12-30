@@ -7,7 +7,7 @@ import { OwnerSignUpForm } from '@/components/auth/owner-sign-up-form'
 
 export const dynamic = 'force-dynamic'
 
-export const metadata: Metadata = { title: 'Restaurant owner sign up' }
+export const metadata: Metadata = { title: 'Business owner sign up' }
 
 export default async function OwnerSignUpPage() {
   const session = await getPosSession(null)
@@ -21,8 +21,8 @@ export default async function OwnerSignUpPage() {
       <div className="relative mx-auto flex min-h-screen max-w-5xl flex-col px-4 py-8 sm:px-6">
         <div className="flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-primary font-display text-lg font-bold text-primary-foreground">I</span>
-            <span className="font-display text-base font-semibold tracking-tight">Idera POS</span>
+            <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-primary font-display text-lg font-bold text-primary-foreground">K</span>
+            <span className="font-display text-base font-semibold tracking-tight">Klean POS</span>
           </Link>
           <Link href="/sign-in" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border px-3.5 text-sm font-medium transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <ArrowLeft className="size-4" aria-hidden="true" /> Sign in
@@ -33,11 +33,11 @@ export default async function OwnerSignUpPage() {
             <div className="mb-6 flex items-center gap-3">
               <span className="grid size-12 place-items-center rounded-2xl bg-primary/15 text-primary"><Store className="size-6" aria-hidden="true" /></span>
               <div>
-                <p className="text-[0.68rem] font-semibold tracking-[0.24em] text-primary uppercase">Get your restaurant started</p>
+                <p className="text-[0.68rem] font-semibold tracking-[0.24em] text-primary uppercase">Get your business started</p>
                 <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Create your owner account</h1>
               </div>
             </div>
-            <p className="mb-6 max-w-xl text-sm leading-relaxed text-muted-foreground">Register your restaurant and create the first administrator account. You’ll be able to configure your menu, invite staff and manage operations after setup.</p>
+            <p className="mb-6 max-w-xl text-sm leading-relaxed text-muted-foreground">Register your business and create the first administrator account. Choose your business type and Klean POS will set up a workspace with suitable starting categories and operating defaults.</p>
             <OwnerSignUpForm />
           </div>
         </main>

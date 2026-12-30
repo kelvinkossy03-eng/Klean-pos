@@ -6,6 +6,7 @@ import { pool } from '@/lib/db'
 import { listOrders } from '@/lib/pos/orders'
 import { getPosSettings } from '@/lib/pos/settings'
 import { hashPin, isValidPin } from '@/lib/pos/pin'
+import { getItemBarcode } from '@/lib/pos/business'
 import {
   BACK_OFFICE_ROLES,
   MANAGEMENT_ROLES,
@@ -144,6 +145,20 @@ export async function saveMenuItem(input: MenuItemInput): Promise<PosMenuItem> {
     [input.categoryId, branch.branchId, branch.restaurantId],
   )
   if (!cat.rowCount) throw new BadRequestError('Choose a valid category in the active branch.')
+  const barcode = getItemBarcode(input.tags)
+  if (barcode && !/^[A-Za-z0-9._-]{4,64}$/.test(barcode)) {
+    throw new BadRequestError('Use a barcode or SKU with 4–64 letters, numbers, dots, underscores or hyphens.')
+  }
+  if (barcode) {
+    const duplicate = await posPool.query<{ id: number; name: string }>(
+      `SELECT id, name FROM pos_menu_items
+        WHERE restaurant_id=$1 AND branch_id=$2 AND tags @> $3::jsonb
+          AND ($4::integer IS NULL OR id <> $4::integer)
+        LIMIT 1`,
+      [branch.restaurantId, branch.branchId, JSON.stringify([`barcode:${barcode}`]), input.id ?? null],
+    )
+    if (duplicate.rows[0]) throw new BadRequestError(`Barcode already belongs to ${duplicate.rows[0].name}.`)
+  }
 
   const values = [
     input.categoryId,
