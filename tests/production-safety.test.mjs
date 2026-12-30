@@ -69,11 +69,18 @@ test('receipt printing supports configured 58mm and 80mm paper widths', () => {
   assert.match(sheet, /payload\.paperWidth \?\? 80/)
 })
 
-test('cash sessions use Lagos business-day boundaries and serialize concurrent opens', () => {
+test('cash sessions use typed variance arithmetic, tenant scoping, and transactional audit writes', () => {
   const cash = read('app/api/pos/cash-sessions/route.ts')
   assert.ok(cash.includes('Africa/Lagos'))
   assert.match(cash, /pg_advisory_xact_lock/)
   assert.match(cash, /already have an open cash session/)
+  assert.match(cash, /variance_naira=\(\$2::integer - \$1::integer\)/)
+  assert.match(cash, /cs\.restaurant_id=\$3 AND cs\.branch_id=\$4/)
+  assert.match(cash, /restaurant_id=\$1 AND branch_id=\$2/)
+  assert.match(cash, /async function audit\(\s*client: PoolClient/)
+  assert.equal((cash.match(/await audit\(client/g) ?? []).length, 3)
+  assert.match(cash, /WHERE id=\$4 AND restaurant_id=\$5 AND branch_id=\$6 AND status='open'/)
+  assert.match(cash, /WHERE id=\$4 AND restaurant_id=\$5 AND branch_id=\$6 AND status='submitted'/)
 })
 
 test('PostgreSQL connection configuration explicitly preserves hostname verification', () => {
