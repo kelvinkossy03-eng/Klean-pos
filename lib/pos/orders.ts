@@ -566,7 +566,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     // Reserve tracked inventory with a conditional update inside the order transaction.
     // The database condition prevents concurrent tills from overselling the same stock.
     const stockDemand = new Map<number, number>()
-    const stockMovementItems: { menuItemId: number; itemName: string; quantity: number; quantityDelta: number; stockBefore: number; stockAfter: number; movementType: 'sale' }[] = []
+    const stockMovementItems: { menuItemId: number; itemName: string; quantity: number; quantityDelta: number; stockBefore: number; stockAfter: number; movementType: 'order_reservation' }[] = []
     for (const line of lines) {
       const menuItem = menuById.get(line.menuItemId)
       if (menuItem?.track_stock) {
@@ -595,7 +595,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         quantityDelta: stockAfter - stockBefore,
         stockBefore,
         stockAfter,
-        movementType: 'sale',
+        movementType: 'order_reservation',
       })
     }
 
