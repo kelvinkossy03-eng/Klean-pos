@@ -94,7 +94,7 @@ export default async function LandingPage() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2.5 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-primary font-display text-lg font-bold text-primary-foreground">
-              I
+              K
             </span>
             <span className="leading-tight">
               <span className="block font-display text-base font-semibold tracking-tight">Klean POS</span>
@@ -141,14 +141,14 @@ export default async function LandingPage() {
                 Run every sale from one screen.
               </h1>
               <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                {settings.restaurant.name} runs on Klean POS: scan products at checkout, manage stock, record payments, print receipts, control staff access and track performance across branches. Restaurants and bars keep their tables, kitchen and service workflows too.
+                Your business runs on Klean POS: scan products at checkout, manage stock, record payments, print receipts, control staff access and track performance across branches. Restaurants and bars keep their tables, kitchen and service workflows too.
               </p>
               <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <Link
                   href="/sign-in"
                   className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 text-sm font-semibold text-primary-foreground transition-[filter] hover:brightness-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
                 >
-                  Sign in to the terminal
+                  Sign in to Klean POS
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
                 <Link
@@ -233,7 +233,7 @@ export default async function LandingPage() {
                   <MonitorSmartphone className="size-3.5" aria-hidden="true" /> Shared tablet
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/60 px-3 py-1">
-                  <Printer className="size-3.5" aria-hidden="true" /> 80 mm KOT
+                  <Printer className="size-3.5" aria-hidden="true" /> Barcode scanner
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/60 px-3 py-1">
                   <Nfc className="size-3.5" aria-hidden="true" /> NFC card
