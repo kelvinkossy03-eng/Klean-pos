@@ -1,3 +1,15 @@
+export type BusinessType =
+  | 'restaurant'
+  | 'retail'
+  | 'supermarket'
+  | 'pharmacy'
+  | 'fashion'
+  | 'electronics'
+  | 'wholesale'
+  | 'hardware'
+  | 'beauty'
+  | 'other'
+
 export const STAFF_ROLES = [
   'admin',
   'director',
@@ -182,6 +194,7 @@ export interface PosOperationSettings {
 export interface PosSettings {
   operation: PosOperationSettings
   restaurant: {
+    businessType: BusinessType
     name: string
     legalName: string
     branch: string
@@ -277,6 +290,7 @@ export const DEFAULT_POS_SETTINGS: PosSettings = {
     cashierEnabled: true,
   },
   restaurant: {
+    businessType: 'restaurant',
     name: 'Idera Kitchen & Bar',
     legalName: 'Idera Hospitality Limited',
     branch: 'Lekki Phase 1',
