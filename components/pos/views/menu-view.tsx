@@ -5,6 +5,7 @@ import { BookOpen, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { usePos } from '@/components/pos/app-context'
 import { Button, Card, EmptyState, Field, Modal, Pill, SectionHeading, SelectInput, TextInput, Toggle } from '@/components/pos/ui'
 import { formatNaira } from '@/lib/pos/format'
+import { getBusinessMode, getItemBarcode, getVisibleItemTags, withItemBarcode } from '@/lib/pos/business'
 import {
   FULFILLMENT_LABELS,
   STATION_LABELS,
@@ -25,6 +26,7 @@ interface ItemDraft {
   fulfillment: Fulfillment
   prepMinutes: string
   tags: string
+  barcode: string
   available: boolean
   featured: boolean
   trackStock: boolean
@@ -34,6 +36,8 @@ interface ItemDraft {
 
 export function MenuView() {
   const { catalog, adminPost, notify, refreshCatalog } = usePos()
+  const businessType = catalog?.settings.restaurant.businessType ?? 'restaurant'
+  const businessMode = getBusinessMode(businessType)
   const [categoryFilter, setCategoryFilter] = useState<number | 'all'>('all')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,6 +74,7 @@ export function MenuView() {
       fulfillment: 'made_to_order',
       prepMinutes: '15',
       tags: '',
+      barcode: '',
       available: true,
       featured: false,
       trackStock: false,
@@ -89,7 +94,8 @@ export function MenuView() {
       station: item.station,
       fulfillment: item.fulfillment,
       prepMinutes: String(item.prepMinutes),
-      tags: item.tags.join(', '),
+      tags: getVisibleItemTags(item.tags).join(', '),
+      barcode: getItemBarcode(item.tags),
       available: item.available,
       featured: item.featured,
       trackStock: item.trackStock,
@@ -102,7 +108,7 @@ export function MenuView() {
   async function saveItem() {
     if (!itemDraft) return
     if (itemDraft.name.trim().length < 2) {
-      notify('Give the dish a name.', 'error')
+      notify(`Give the ${businessMode.itemSingular} a name.`, 'error')
       return
     }
     const price = Math.round(Number(itemDraft.priceNaira))
@@ -125,7 +131,7 @@ export function MenuView() {
         featured: itemDraft.featured,
         trackStock: itemDraft.trackStock,
         stock: itemDraft.trackStock ? Math.max(0, Math.round(Number(itemDraft.stock) || 0)) : null,
-        tags: itemDraft.tags.split(',').map((tag) => tag.trim()).filter(Boolean).slice(0, 8),
+        tags: withItemBarcode(itemDraft.tags.split(',').map((tag) => tag.trim()).filter(Boolean), itemDraft.barcode),
         options: itemDraft.options,
       })
       notify(`${itemDraft.name.trim()} saved`, 'success')
@@ -235,9 +241,9 @@ export function MenuView() {
   return (
     <div className="space-y-5">
       <SectionHeading
-        eyebrow="Menu & pricing"
-        title="Menu"
-        description="Switch plates on and off, set prices in naira, route them to kitchen or bar, and choose whether they are ready-made or cooked to order."
+        eyebrow={businessMode.hospitality ? 'Menu & pricing' : 'Product catalogue & inventory'}
+        title={businessMode.itemLabel}
+        description={businessMode.hospitality ? 'Switch plates on and off, set prices in naira, route them to kitchen or bar, and choose whether they are ready-made or cooked to order.' : 'Manage products, prices, barcodes and stock quantities. USB and Bluetooth barcode scanners can type into the barcode field at checkout.'}
         action={
           <Button onClick={openNewItem} className="self-start" disabled={categories.length === 0}>
             <Plus className="size-4" aria-hidden="true" /> New item
@@ -311,8 +317,8 @@ export function MenuView() {
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search dishes or tags…"
-          aria-label="Search menu items"
+          placeholder={`Search ${businessMode.itemLabel.toLowerCase()}, tags or barcode…`}
+          aria-label={`Search ${businessMode.itemLabel.toLowerCase()} and barcodes`}
           className="focus-frame h-11 w-full rounded-full border border-border bg-card pr-4 pl-10 text-sm outline-none placeholder:text-muted-foreground/70"
         />
       </div>
@@ -320,8 +326,8 @@ export function MenuView() {
       {filteredItems.length === 0 ? (
         <EmptyState
           icon={<BookOpen className="size-6" aria-hidden="true" />}
-          title="No dishes here"
-          description="Add an item to this category or try another filter."
+          title={`No ${businessMode.itemLabel.toLowerCase()} here`}
+          description={`Add a ${businessMode.itemSingular} to this category or try another filter.`}
           action={
             categories.length > 0 ? (
               <Button onClick={openNewItem}>
@@ -383,7 +389,7 @@ export function MenuView() {
       <Modal
         open={itemDialogOpen && itemDraft !== null}
         onClose={() => setItemDialogOpen(false)}
-        title={itemDraft?.id ? 'Edit menu item' : 'New menu item'}
+        title={itemDraft?.id ? `Edit ${businessMode.itemSingular}` : `New ${businessMode.itemSingular}`}
         wide
         footer={
           <>
@@ -400,7 +406,7 @@ export function MenuView() {
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name">
-                <TextInput value={itemDraft.name} onChange={(event) => setItemDraft({ ...itemDraft, name: event.target.value })} maxLength={80} placeholder="Party Jollof Rice" />
+                <TextInput value={itemDraft.name} onChange={(event) => setItemDraft({ ...itemDraft, name: event.target.value })} maxLength={80} placeholder={businessMode.hospitality ? 'Party Jollof Rice' : 'e.g. Bottled water'} />
               </Field>
               <Field label="Category">
                 <SelectInput value={itemDraft.categoryId} onChange={(event) => setItemDraft({ ...itemDraft, categoryId: Number(event.target.value) })}>
@@ -450,15 +456,21 @@ export function MenuView() {
                 />
               </Field>
               <Field label="Tags (comma separated)" className="sm:col-span-2">
-                <TextInput value={itemDraft.tags} onChange={(event) => setItemDraft({ ...itemDraft, tags: event.target.value })} placeholder="rice, spicy, bestseller" />
+                <TextInput value={itemDraft.tags} onChange={(event) => setItemDraft({ ...itemDraft, tags: event.target.value })} placeholder={businessMode.hospitality ? 'rice, spicy, bestseller' : 'brand, size, colour'} />
               </Field>
+              {!businessMode.hospitality && (
+                <Field label="Barcode / SKU" className="sm:col-span-2">
+                  <TextInput value={itemDraft.barcode} onChange={(event) => setItemDraft({ ...itemDraft, barcode: event.target.value.replace(/\\s+/g, '').slice(0, 64) })} maxLength={64} placeholder="Scan or enter the product barcode" />
+                  <p className="mt-1 text-xs text-muted-foreground">A USB or Bluetooth scanner that types like a keyboard works here. Barcode values must be unique within this branch.</p>
+                </Field>
+              )}
             </div>
             <div className="rounded-xl border border-border bg-background/40 px-4 py-1">
-              <Toggle label="Available on the menu" checked={itemDraft.available} onChange={(value) => setItemDraft({ ...itemDraft, available: value })} />
+              <Toggle label={businessMode.hospitality ? 'Available on the menu' : 'Available for sale'} checked={itemDraft.available} onChange={(value) => setItemDraft({ ...itemDraft, available: value })} />
               <Toggle label="Featured" description="Show this dish first on the guest menu." checked={itemDraft.featured} onChange={(value) => setItemDraft({ ...itemDraft, featured: value })} />
               <Toggle
                 label="Track stock"
-                description="Useful for ready-made dishes finished ahead of service."
+                description={businessMode.hospitality ? 'Useful for ready-made dishes finished ahead of service.' : 'Keep an on-hand quantity and block checkout when the item is out of stock.'}
                 checked={itemDraft.trackStock}
                 onChange={(value) => setItemDraft({ ...itemDraft, trackStock: value })}
               />
