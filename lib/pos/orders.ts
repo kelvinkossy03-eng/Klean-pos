@@ -1179,12 +1179,40 @@ export async function cancelOrder(orderId: number, reason: string, actor: Actor)
         ORDER BY id DESC LIMIT 1`,
       [String(orderId)],
     )
+    const reversedItems: { menuItemId: number; itemName: string; quantity: number; quantityDelta: number; stockBefore: number; stockAfter: number; movementType: 'sale_reversal' }[] = []
     for (const item of reservation.rows[0]?.metadata?.items ?? []) {
       if (!Number.isSafeInteger(item.menuItemId) || !Number.isSafeInteger(item.quantity) || item.quantity < 1) continue
+      const productResult = await client.query<{ name: string; stock: number | null; track_stock: boolean }>(
+        `SELECT name, stock, track_stock FROM pos_menu_items
+          WHERE id=$1 AND branch_id=$2 AND restaurant_id=$3
+          FOR UPDATE`,
+        [item.menuItemId, order.branch_id, order.restaurant_id],
+      )
+      const product = productResult.rows[0]
+      if (!product?.track_stock || product.stock == null) continue
+      const stockBefore = Number(product.stock)
+      const stockAfter = stockBefore + item.quantity
       await client.query(
-        `UPDATE pos_menu_items SET stock = stock + $1, updated_at = now()
-          WHERE id = $2 AND track_stock = true AND stock IS NOT NULL`,
-        [item.quantity, item.menuItemId],
+        `UPDATE pos_menu_items SET stock = $1, updated_at = now()
+          WHERE id = $2 AND branch_id = $3 AND restaurant_id = $4 AND track_stock = true`,
+        [stockAfter, item.menuItemId, order.branch_id, order.restaurant_id],
+      )
+      reversedItems.push({
+        menuItemId: item.menuItemId,
+        itemName: product.name,
+        quantity: item.quantity,
+        quantityDelta: item.quantity,
+        stockBefore,
+        stockAfter,
+        movementType: 'sale_reversal',
+      })
+    }
+    if (reversedItems.length > 0) {
+      await client.query(
+        `INSERT INTO pos_audit_log
+          (restaurant_id, branch_id, actor_user_id, actor_name, action, entity_type, entity_id, metadata)
+         VALUES ($1,$2,$3,$4,'inventory.sale_reversed','order',$5,$6::jsonb)`,
+        [order.restaurant_id, order.branch_id, actor.userId, actor.name, String(orderId), JSON.stringify({ items: reversedItems, reason: normalizedReason })],
       )
     }
 
