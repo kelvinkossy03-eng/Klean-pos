@@ -566,6 +566,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
     // Reserve tracked inventory with a conditional update inside the order transaction.
     // The database condition prevents concurrent tills from overselling the same stock.
     const stockDemand = new Map<number, number>()
+    const stockMovementItems: { menuItemId: number; itemName: string; quantity: number; quantityDelta: number; stockBefore: number; stockAfter: number; movementType: 'sale' }[] = []
     for (const line of lines) {
       const menuItem = menuById.get(line.menuItemId)
       if (menuItem?.track_stock) {
@@ -577,13 +578,25 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
         `UPDATE pos_menu_items
             SET stock = stock - $1, updated_at = now()
           WHERE id = $2 AND track_stock = true AND stock IS NOT NULL AND stock >= $1
-          RETURNING id`,
+          RETURNING id, stock`,
         [quantity, menuItemId],
       )
       if (!reserved.rowCount) {
         const item = menuById.get(menuItemId)
         throw new BadRequestError(`Not enough stock for ${item?.name ?? 'one of the selected items'}.`)
       }
+      const item = menuById.get(menuItemId)
+      const stockBefore = Number(item?.stock ?? 0)
+      const stockAfter = Number(reserved.rows[0].stock)
+      stockMovementItems.push({
+        menuItemId,
+        itemName: item?.name ?? 'Product',
+        quantity,
+        quantityDelta: stockAfter - stockBefore,
+        stockBefore,
+        stockAfter,
+        movementType: 'sale',
+      })
     }
 
     const subtotal = lines.reduce((sum, line) => sum + line.lineTotalNaira, 0)
@@ -717,7 +730,7 @@ export async function createOrder(input: CreateOrderInput, actor: Actor): Promis
           actor.userId,
           actor.name,
           String(orderRow.id),
-          JSON.stringify({ items: Array.from(stockDemand, ([menuItemId, quantity]) => ({ menuItemId, quantity })) }),
+          JSON.stringify({ items: stockMovementItems }),
         ],
       )
       if (!reservation.rowCount) throw new BadRequestError('Could not record the inventory reservation.')
