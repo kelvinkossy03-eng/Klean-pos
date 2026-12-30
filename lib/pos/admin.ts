@@ -446,8 +446,8 @@ export async function getInventoryMovements(): Promise<InventoryMovement[]> {
       const quantity = Number(item.quantity)
       const movementType = typeof item.movementType === 'string'
         ? item.movementType
-        : row.action === 'inventory.stock_reserved'
-          ? 'sale'
+         : row.action === 'inventory.stock_reserved'
+          ? 'order_reservation'
           : row.action === 'inventory.sale_reversed'
             ? 'sale_reversal'
             : 'adjustment'
