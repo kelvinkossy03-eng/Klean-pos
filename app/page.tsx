@@ -63,20 +63,20 @@ const FEATURES = [
 
 const TICKETS = [
   {
-    code: 'K-014',
-    station: 'Kitchen',
-    where: 'Table V2',
-    lines: ['2× Party Jollof Rice', '1× Whole Grilled Tilapia'],
-    status: 'Preparing',
-    tone: 'primary' as const,
+    code: 'S-014',
+    station: 'Barcode scan',
+    where: 'Retail counter 01',
+    lines: ['2× Bottled water', '1× Household soap'],
+    status: 'Paid',
+    tone: 'accent' as const,
   },
   {
-    code: 'B-009',
-    station: 'Bar',
-    where: 'Table T4',
-    lines: ['2× Chapman', '1× Star Lager'],
-    status: 'Ready to serve',
-    tone: 'accent' as const,
+    code: 'P-002',
+    station: 'Quick checkout',
+    where: 'Pharmacy counter',
+    lines: ['1× Product scanned', 'Stock count updated'],
+    status: 'Completed',
+    tone: 'primary' as const,
   },
 ]
 
@@ -135,7 +135,7 @@ export default async function LandingPage() {
             <div className="animate-rise">
               <p className="inline-flex items-center gap-2 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-xs font-semibold tracking-wide text-primary">
                 <Wifi className="size-3.5" aria-hidden="true" />
-                Built for shops, supermarkets, pharmacies &amp; hospitality
+                Built for retail, supermarkets, pharmacy, hospitality &amp; more
               </p>
               <h1 className="mt-5 font-display text-4xl leading-[1.04] font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl">
                 Run every sale from one screen.
@@ -163,12 +163,12 @@ export default async function LandingPage() {
               </div>
               <dl className="mt-9 grid max-w-lg grid-cols-3 gap-3 text-sm">
                 <div className="rounded-xl border border-border bg-card/70 px-3.5 py-3">
-                  <dt className="text-[0.68rem] tracking-[0.14em] text-muted-foreground uppercase">Roles</dt>
+                  <dt className="text-[0.68rem] tracking-[0.14em] text-muted-foreground uppercase">Team roles</dt>
                   <dd className="mt-1 font-display text-2xl font-semibold">7</dd>
                 </div>
                 <div className="rounded-xl border border-border bg-card/70 px-3.5 py-3">
-                  <dt className="text-[0.68rem] tracking-[0.14em] text-muted-foreground uppercase">Stations</dt>
-                  <dd className="mt-1 font-display text-2xl font-semibold">2</dd>
+                  <dt className="text-[0.68rem] tracking-[0.14em] text-muted-foreground uppercase">Business modes</dt>
+                  <dd className="mt-1 font-display text-2xl font-semibold">10</dd>
                 </div>
                 <div className="rounded-xl border border-border bg-card/70 px-3.5 py-3">
                   <dt className="text-[0.68rem] tracking-[0.14em] text-muted-foreground uppercase">Offline</dt>
@@ -187,7 +187,7 @@ export default async function LandingPage() {
                     </span>
                     <span className="text-sm font-semibold">Live pass</span>
                   </div>
-                  <span className="font-mono text-xs text-muted-foreground">Service open</span>
+                  <span className="font-mono text-xs text-muted-foreground">Sales live</span>
                 </div>
 
                 <ul className="mt-3 space-y-3">
