@@ -24,6 +24,7 @@ const MOVEMENT_LABELS: Record<string, string> = {
   remove: 'Stock removed',
   count: 'Physical count',
   sale: 'Sale',
+  order_reservation: 'Stock reserved for order',
   sale_reversal: 'Sale reversed',
   adjustment: 'Stock adjustment',
 }
@@ -59,7 +60,6 @@ export function InventoryView() {
   const trackedItems = useMemo(() => items.filter((item) => item.trackStock && item.stock !== null), [items])
   const lowItems = trackedItems.filter((item) => (item.stock ?? 0) > 0 && (item.stock ?? 0) <= threshold)
   const outItems = trackedItems.filter((item) => (item.stock ?? 0) <= 0)
-  const totalUnits = trackedItems.reduce((total, item) => total + (item.stock ?? 0), 0)
 
   const visibleItems = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -135,9 +135,9 @@ export function InventoryView() {
           <p className="mt-1 text-xs text-muted-foreground">Products with stock control enabled</p>
         </Card>
         <Card>
-          <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Units on hand</p>
-          <p className="mt-2 font-display text-3xl font-semibold tabular-nums">{totalUnits.toLocaleString('en-NG')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Total recorded pieces / units</p>
+          <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Restock threshold</p>
+          <p className="mt-2 font-display text-3xl font-semibold tabular-nums">{threshold}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Branch-wide low-stock alert level</p>
         </Card>
         <Card>
           <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">Low stock</p>
