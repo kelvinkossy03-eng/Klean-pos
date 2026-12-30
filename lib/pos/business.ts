@@ -118,6 +118,6 @@ export function getVisibleItemTags(tags: string[] | null | undefined): string[] 
 
 export function withItemBarcode(tags: string[], barcode: string): string[] {
   const visible = getVisibleItemTags(tags).slice(0, 8)
-  const normalized = barcode.trim().replace(/\\s+/g, '').slice(0, 64)
+  const normalized = barcode.trim().replace(/\s+/g, '').slice(0, 64)
   return normalized ? [...visible, `${BARCODE_TAG_PREFIX}${normalized}`] : visible
 }
