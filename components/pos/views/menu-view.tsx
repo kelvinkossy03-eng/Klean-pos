@@ -71,7 +71,7 @@ export function MenuView() {
       description: '',
       priceNaira: '',
       station: 'kitchen',
-      fulfillment: 'made_to_order',
+      fulfillment: businessMode.hospitality ? 'made_to_order' : 'ready',
       prepMinutes: '15',
       tags: '',
       barcode: '',
