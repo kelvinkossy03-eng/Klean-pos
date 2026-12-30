@@ -40,7 +40,7 @@ function dateLabel(value: string): string {
 
 function csvCell(value: string | number): string {
   const raw = String(value)
-  const safe = /^[\\s]*[=+\\-@]/.test(raw) ? `'${raw}` : raw
+  const safe = /^\s*[=+\-@]/.test(raw) ? `'${raw}` : raw
   return `"${safe.replaceAll('"', '""')}"`
 }
 
@@ -80,7 +80,7 @@ export function InventoryView() {
         ]
       }),
     ]
-    const csv = `\\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\\r\\n')}`
+    const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
     link.href = url
