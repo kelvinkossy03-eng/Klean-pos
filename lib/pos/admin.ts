@@ -179,7 +179,9 @@ export async function saveMenuItem(input: MenuItemInput): Promise<PosMenuItem> {
   if (input.id) {
     const result = await posPool.query<{ id: number }>(
       `UPDATE pos_menu_items SET category_id=$1, name=$2, description=$3, price_naira=$4, station=$5, fulfillment=$6,
-         prep_minutes=$7, available=$8, featured=$9, track_stock=$10, stock=$11, tags=$12::jsonb, options=$13::jsonb, updated_at=now()
+         prep_minutes=$7, available=$8, featured=$9, track_stock=$10,
+         stock=CASE WHEN $10=false THEN NULL WHEN track_stock=true AND stock IS NOT NULL THEN stock ELSE COALESCE($11,0) END,
+         tags=$12::jsonb, options=$13::jsonb, updated_at=now()
        WHERE id=$14 AND branch_id=$15 AND restaurant_id=$16 RETURNING id`,
       [...values, input.id, branch.branchId, branch.restaurantId],
     )
