@@ -419,6 +419,8 @@ export interface PosMenuItem {
   sortOrder: number
 }
 
+export type InventoryAdjustmentType = 'receive' | 'remove' | 'count'
+
 export type InventoryMovementType = 'receive' | 'remove' | 'count' | 'sale' | 'sale_reversal' | 'adjustment'
 
 export interface InventoryMovement {
