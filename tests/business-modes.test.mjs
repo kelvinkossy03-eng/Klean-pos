@@ -11,7 +11,7 @@ test('business catalogue offers hospitality, retail and specialist shop modes', 
   const business = read('lib/pos/business.ts')
   for (const type of ['restaurant', 'retail', 'supermarket', 'pharmacy', 'fashion', 'electronics', 'wholesale', 'hardware', 'beauty', 'other']) {
     assert.match(business, new RegExp(`value: '${type}'`))
-    assert.match(business, new RegExp(`^${type}:`, 'm'))
+    assert.match(business, new RegExp(`^\\s*${type}:`, 'm'))
   }
 })
 
