@@ -35,7 +35,7 @@ interface ItemDraft {
 }
 
 export function MenuView() {
-  const { catalog, adminPost, notify, refreshCatalog } = usePos()
+  const { catalog, adminPost, notify, refreshCatalog, openView } = usePos()
   const businessType = catalog?.settings.restaurant.businessType ?? 'restaurant'
   const businessMode = getBusinessMode(businessType)
   const [categoryFilter, setCategoryFilter] = useState<number | 'all'>('all')
@@ -418,7 +418,7 @@ export function MenuView() {
               </Field>
             </div>
             <Field label="Description">
-              <TextInput value={itemDraft.description} onChange={(event) => setItemDraft({ ...itemDraft, description: event.target.value })} maxLength={400} placeholder="Smoky party jollof with fried plantain" />
+              <TextInput value={itemDraft.description} onChange={(event) => setItemDraft({ ...itemDraft, description: event.target.value })} maxLength={400} placeholder={businessMode.hospitality ? 'Smoky party jollof with fried plantain' : 'Product details, size or model'} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Price (₦)">
@@ -472,23 +472,21 @@ export function MenuView() {
             </div>
             <div className="rounded-xl border border-border bg-background/40 px-4 py-1">
               <Toggle label={businessMode.hospitality ? 'Available on the menu' : 'Available for sale'} checked={itemDraft.available} onChange={(value) => setItemDraft({ ...itemDraft, available: value })} />
-              <Toggle label="Featured" description="Show this dish first on the guest menu." checked={itemDraft.featured} onChange={(value) => setItemDraft({ ...itemDraft, featured: value })} />
+              <Toggle label="Featured" description={businessMode.hospitality ? 'Show this dish first on the guest menu.' : 'Highlight this product in catalogue listings.'} checked={itemDraft.featured} onChange={(value) => setItemDraft({ ...itemDraft, featured: value })} />
               <Toggle
                 label="Track stock"
-                description={businessMode.hospitality ? 'Useful for ready-made dishes finished ahead of service.' : 'Keep an on-hand quantity and block checkout when the item is out of stock.'}
+                description={businessMode.hospitality ? 'Useful for ready-made dishes finished ahead of service.' : 'Keep an on-hand quantity and block checkout when the item is out of stock. Record quantities in Inventory.'}
                 checked={itemDraft.trackStock}
                 onChange={(value) => setItemDraft({ ...itemDraft, trackStock: value })}
               />
               {itemDraft.trackStock && (
-                <div className="pb-3">
-                  <Field label="Count in stock">
-                    <TextInput
-                      type="number"
-                      min={0}
-                      value={itemDraft.stock}
-                      onChange={(event) => setItemDraft({ ...itemDraft, stock: event.target.value })}
-                    />
-                  </Field>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-3">
+                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                    Quantities are managed in Inventory so deliveries, losses and physical counts are recorded with an audit trail.
+                  </p>
+                  <Button size="sm" variant="outline" onClick={() => { setItemDialogOpen(false); openView('inventory') }}>
+                    Manage stock
+                  </Button>
                 </div>
               )}
             </div>
