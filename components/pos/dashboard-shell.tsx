@@ -558,7 +558,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
             </span>
             <span className="min-w-0 leading-tight">
               <span className="block truncate font-display text-sm font-semibold tracking-tight">
-                {catalog?.settings.restaurant.name ?? 'Idera POS'}
+                {catalog?.settings.restaurant.name ?? 'Klean POS'}
               </span>
               <span className="block truncate text-[0.65rem] tracking-[0.14em] text-muted-foreground uppercase">
                 {catalog?.settings.restaurant.branch ?? 'Point of sale'}
