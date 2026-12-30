@@ -104,3 +104,12 @@ test('order and ticket numbering survives installations missing optional Postgre
   assert.match(orders, /Could not allocate a unique order number/)
   assert.match(orders, /Could not allocate a unique kitchen\/bar ticket number/)
 })
+
+test('sales-history CSV neutralizes spreadsheet formulas in untrusted order text', () => {
+  const reports = read('components/pos/views/reports-view.tsx')
+  assert.match(reports, /function salesCsvCell\\(value: unknown\\)/)
+  assert.match(reports, /const safe = \\/)
+  assert.match(reports, /map\\(salesCsvCell\\)/)
+  assert.match(reports, /text\\/csv;charset=utf-8/)
+  assert.match(reports, /URL\\.revokeObjectURL/)
+})
