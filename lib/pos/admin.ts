@@ -14,6 +14,8 @@ import {
   type DeviceStation,
   type DeviceType,
   type Fulfillment,
+  type InventoryAdjustmentType,
+  type InventoryMovement,
   type MenuOptionGroup,
   type PosCatalog,
   type PosCategory,
@@ -310,22 +312,6 @@ export async function deleteCategory(id: number): Promise<void> {
     [id, branch.branchId, branch.restaurantId],
   )
   if (!result.rowCount) throw new BadRequestError('Category not found in the active branch.')
-}
-
-export type InventoryAdjustmentType = 'receive' | 'remove' | 'count'
-
-export interface InventoryMovement {
-  id: string
-  movementType: string
-  itemId: number
-  itemName: string
-  quantityDelta: number
-  stockBefore: number | null
-  stockAfter: number | null
-  reason: string
-  actorName: string
-  reference: string | null
-  createdAt: string
 }
 
 export async function adjustInventoryStock(
