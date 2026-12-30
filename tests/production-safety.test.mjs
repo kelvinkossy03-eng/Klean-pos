@@ -96,13 +96,15 @@ test('tenant-scoped query connections are destroyed if tenant cleanup fails', ()
   assert.match(db, /client\.release\(resetError instanceof Error \? resetError/)
 })
 
-test('order and ticket numbering survives installations missing optional PostgreSQL sequences', () => {
+test('order and ticket numbering safely detects missing sequences without aborting a sale transaction', () => {
   const orders = read('lib/pos/orders.ts')
-  assert.match(orders, /code\?: string \}\)\.code !== '42P01'/)
+  assert.match(orders, /nextval\(to_regclass\(\$1\)\)/)
+  assert.match(orders, /raw == null/)
   assert.match(orders, /randomInt\(100_000_000, 1_000_000_000\)/)
-  assert.match(orders, /timeZone: 'Africa\/Lagos'/)
+  assert.match(orders, /timeZone: 'Africa\\/Lagos'/)
   assert.match(orders, /Could not allocate a unique order number/)
-  assert.match(orders, /Could not allocate a unique kitchen\/bar ticket number/)
+  assert.match(orders, /Could not allocate a unique kitchen\\/bar ticket number/)
+  assert.doesNotMatch(orders, /code\?: string \}\)\.code !== '42P01'/)
 })
 
 test('sales-history CSV neutralizes spreadsheet formulas in untrusted order text', () => {
