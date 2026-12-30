@@ -554,7 +554,7 @@ export function DashboardShell({ session }: { session: StaffSessionContext }) {
         <aside className={cn('fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-card/50 lg:flex', salesDisplayActive && '!hidden')}>
           <div className="flex items-center gap-2.5 border-b border-border px-5 py-5">
             <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-primary font-display text-lg font-bold text-primary-foreground">
-              I
+              K
             </span>
             <span className="min-w-0 leading-tight">
               <span className="block truncate font-display text-sm font-semibold tracking-tight">
