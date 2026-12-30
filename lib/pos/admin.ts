@@ -160,6 +160,17 @@ export async function saveMenuItem(input: MenuItemInput): Promise<PosMenuItem> {
     if (duplicate.rows[0]) throw new BadRequestError(`Barcode already belongs to ${duplicate.rows[0].name}.`)
   }
 
+  if (input.id && !input.trackStock) {
+    const currentStock = await posPool.query<{ track_stock: boolean; stock: number | null }>(
+      'SELECT track_stock, stock FROM pos_menu_items WHERE id=$1 AND branch_id=$2 AND restaurant_id=$3',
+      [input.id, branch.branchId, branch.restaurantId],
+    )
+    const current = currentStock.rows[0]
+    if (current?.track_stock && Number(current.stock ?? 0) > 0) {
+      throw new BadRequestError('Remove or reconcile the remaining stock in Inventory before turning off stock tracking.')
+    }
+  }
+
   const values = [
     input.categoryId,
     input.name.trim(),
@@ -408,18 +419,23 @@ export async function getInventoryMovements(): Promise<InventoryMovement[]> {
     entity_id: string | null
     metadata: Record<string, unknown> | null
     created_at: Date
+    order_number: string | null
   }>(
-    `SELECT id, actor_name, action, entity_type, entity_id, metadata, created_at
-       FROM pos_audit_log
-      WHERE action IN ('inventory.stock_adjusted','inventory.stock_reserved','inventory.sale_reversed')
-      ORDER BY id DESC
+    `SELECT a.id, a.actor_name, a.action, a.entity_type, a.entity_id, a.metadata, a.created_at,
+            o.order_number
+       FROM pos_audit_log a
+       LEFT JOIN pos_orders o
+         ON a.entity_type='order' AND o.id::text=a.entity_id
+        AND o.restaurant_id=a.restaurant_id AND o.branch_id=a.branch_id
+      WHERE a.action IN ('inventory.stock_adjusted','inventory.stock_reserved','inventory.sale_reversed')
+      ORDER BY a.id DESC
       LIMIT 100`,
   )
 
   const movements: InventoryMovement[] = []
   for (const row of result.rows) {
     const metadata = row.metadata ?? {}
-    const reference = row.entity_type === 'order' ? row.entity_id : null
+    const reference = row.entity_type === 'order' ? (row.order_number ?? row.entity_id) : null
     const sourceItems = Array.isArray(metadata.items) ? metadata.items : [metadata]
     for (const [index, source] of sourceItems.entries()) {
       if (!source || typeof source !== 'object') continue
